@@ -450,7 +450,7 @@ fn motion_plan(job: &ProductionJob, svg: &str) -> Result<motion::MotionPlan> {
 fn read_artwork(job: &ProductionJob) -> Result<String> {
     match job.artwork.source.kind.as_str() {
         "inline" => Ok(job.artwork.source.inline_svg.as_deref().context("inlineSvg is missing")?.to_string()),
-        "local" => {
+        "local_path" | "local" => {
             let path = job.artwork.source.local_path.as_deref().context("localPath is missing")?;
             fs::read_to_string(path).with_context(|| format!("Unable to read artwork: {path}"))
         }
