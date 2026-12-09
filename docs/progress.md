@@ -11,31 +11,34 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 ## For the schedule agent
 
-**Current focus:** Design Studio "Export production job" (closes engine Milestone 1), then the Supabase foundation for MVP 1.
+**Current state:** The build is **paused, waiting on Marc's Supabase decision** (item 1 below). Everything that could be built without a live database is done and tested: engine v0.3, Design Studio production export, and the MVP 1 database schema.
 
-**Waiting on Marc** (things only Marc can do, most urgent first):
+**Current focus once unblocked:** apply the schema to Supabase, then replace the static Customers and Quotes pages with live data.
+
+**Waiting on Marc** (most urgent first):
 
 | # | Task | Where | Time | Unblocks |
 | --- | --- | --- | --- | --- |
-| 1 | Review and merge branch `claude/plan-progress-review-r4t5lx` into `main` on GitHub | Computer | 10 min | Vercel deploys the nav fix, pinned dependencies and the new engine |
-| 2 | After the merge, open the live Vercel site and check that the top navigation shows and every page loads | Computer or phone | 5 min | Confirms the `npm ci` install change works on Vercel |
-| 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
-
-Nothing is blocked on Marc for the build itself yet. The next steps below can continue without him until the Supabase step.
+| 1 | **Choose the Supabase project for SignForge.** Recommended: create a new project named "SignForge" (may add cost on a paid plan). The alternative is reusing the existing "AIrealsolutions.com" project, but its tables would mix with that site's. Tell Claude which one; Claude will apply the migration. | Supabase dashboard or tell Claude | 5–10 min | Live data, login, everything in MVP 1 |
+| 2 | Review and merge branch `claude/plan-progress-review-r4t5lx` into `main` on GitHub (8 commits: fixes, engine v0.3, production export, database schema) | Computer | 15 min | Vercel deploys the new Design Studio export and the nav fix |
+| 3 | After the merge, open the live site. Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
+| 4 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
+| 5 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
 
 ## Snapshot
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Web app shell (Next.js App Router) | 🟡 | Builds cleanly (8 static routes), and the site navigation renders. Dependencies are pinned with a committed lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
-| Data layer (Supabase) | ⬜ | No Supabase project, migrations, auth or RLS. Every page uses hard-coded sample data. |
-| Design Studio | 🟡 | Working client-side editor: SVG export, localStorage drafts. No production-job export yet. |
+| Web app shell (Next.js App Router) | 🟡 | Builds cleanly (8 static routes), and the navigation renders. Dependencies are pinned with a lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
+| Database schema (Supabase) | 🟡 | MVP 1 migration written and tested locally (`supabase/`). **Not applied to any Supabase project yet**, so no login and no live data. |
+| Design Studio | 🟡 | Editor plus **production-job export**: text converted to outlines, one vinyl color per job, SHA-256, approval recorded, sends straight to the Virtual Cutter. Uses 4 open-license fonts. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
-| Production contract v0.1 | ✅ | JSON Schema plus a sample job with a real artwork checksum. |
-| Virtual cutter (web) | ✅ | Parses the job's SVG, builds a motion plan and animates playback. |
-| Linux engine v0.3 | ✅ | Rust CLI: SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. 22 unit tests. |
-| Roland GS-24 | ⬜ | Not investigated on hardware yet. |
-| Deployment | 🟡 | `vercel.json` installs with `npm ci` from the root lockfile and builds `apps/web`. No environment variables or domain configured in the repo. |
+| Production contract v0.1 | ✅ | JSON Schema, sample job, and schema tests (valid jobs pass, broken ones are rejected). |
+| Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
+| Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
+| Roland GS-24 | ⬜ | Not investigated on hardware yet (Waiting on Marc #5). |
+| Tests | ✅ | `npm test`: 24 web tests (export, parser, schema, database). `cargo test` in `engine/`: 22 tests. |
+| Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
 ## Web application: `apps/web`
 
@@ -45,71 +48,76 @@ Nothing is blocked on Marc for the build itself yet. The next steps below can co
 | `/dashboard` | Stat cards, job table and pipeline counts (static sample data) |
 | `/customers` | CRM table of three sample customers (static) |
 | `/quotes` | Quote builder layout with sample line items and recent quotes (static, form not wired up) |
-| `/design` | Interactive editor: 18×24, 6×24 and 24×36 sizes, text and shapes, drag, layers, visibility, mirror, safe area, zoom, save/load draft (localStorage), export SVG |
+| `/design` | Interactive editor (sizes, text, shapes, drag, layers, mirror, safe area, drafts, SVG export) plus the **Production export** panel |
 | `/design/templates` | Phase 1 template library (static cards) |
-| `/production/virtual-cutter` | Loads or pastes a v0.1 production job, parses the SVG paths, computes cut and travel distance, blade lifts, run time and fit warnings, and plays the plan back |
+| `/production/virtual-cutter` | Loads a v0.1 job (from a file, pasted, or sent by the Design Studio), verifies the checksum and plays the cut plan back |
+
+Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching the engine), `productionJob.js` (job builder), `fonts.js`.
 
 ### Known issues
 
-1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused. Pick one toolchain (see Waiting on Marc #3).
-2. The web lint, typecheck and test scripts are placeholders. No Vitest or Playwright yet.
-3. Real contact details (name, email, phone) are hard-coded in sample data. Move them to seed data or the database before any public deployment.
-4. The web virtual cutter understands fewer SVG features than the engine (no curves, circles or multiple subpaths in one path), so its estimates can differ from `signforge-engine simulate`.
+1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused (Waiting on Marc #4).
+2. No lint or browser (Playwright) tests in the repo yet. Unit and database tests run with `node --test`.
+3. Real contact details (name, email, phone) are still in the static sample pages and the editor's starting design. They disappear from the pages once those read from Supabase.
+4. The web Virtual Cutter does not draw the weed border or apply rotation to fit the roll; the engine does. Its estimates can differ slightly from `signforge-engine simulate`.
+5. Editor text sizing on screen depends on zoom, so the on-screen preview is close to the cut size, not exact.
 
 ## MVP 1 checklist: vinyl and real-estate workflow
 
 | # | Requirement | Status |
 | --- | --- | --- |
-| 1 | Authentication and multi-tenant organizations | ⬜ |
-| 2 | Customer CRM | 🟡 UI mock |
-| 3 | Real-estate sign product catalog | 🟡 Sizes in editor and templates only |
-| 4 | Quote creation and acceptance | 🟡 UI mock |
-| 5 | Order conversion | ⬜ |
-| 6 | Artwork upload and versioning | ⬜ (design export only) |
-| 7 | Proof comments and approval | ⬜ |
-| 8 | Deposit-ready payment architecture | ⬜ |
-| 9 | Production Kanban board | 🟡 Pipeline counts on dashboard, no board |
+| 1 | Authentication and multi-tenant organizations | 🟡 Schema + RLS done; needs Supabase project and a login page |
+| 2 | Customer CRM | 🟡 Schema done; page is a static mock |
+| 3 | Real-estate sign product catalog | 🟡 Schema + 10-item seed catalog; no catalog page |
+| 4 | Quote creation and acceptance | 🟡 Schema, totals view and `accept_quote()`; page is a static mock |
+| 5 | Order conversion | 🟡 `accept_quote()` creates the order with deposit; no page |
+| 6 | Artwork upload and versioning | 🟡 Immutable `artwork_versions` table; no upload UI or storage bucket yet |
+| 7 | Proof comments and approval | 🟡 `proofs` table with recorded, final approvals; no proof page |
+| 8 | Deposit-ready payment architecture | 🟡 Orders track deposit required and amount paid; no Stripe |
+| 9 | Production Kanban board | 🟡 `production_jobs` table with engine states; dashboard is a mock |
 | 10 | Vinyl and sign-blank inventory | ⬜ |
-| 11 | SVG and PDF production export | 🟡 SVG done, PDF not started |
-| 12 | Audit logging and role-based access | ⬜ (engine has local job history only) |
+| 11 | SVG and PDF production export | 🟡 SVG and production-job export done; PDF not started |
+| 12 | Audit logging and role-based access | 🟡 Audit log and owner/admin/staff roles in the schema |
 
-The end-to-end workflow (customer → quote → accept → order → artwork → proof → production) has not been connected yet. It is blocked on the data layer.
+The database enforces the core rule from the requirements: no production job without an approved proof whose artwork checksum matches.
 
-MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not started. A Phase 1 apparel template card is the only exception.
+MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not started.
 
 ## Production engine roadmap
 
 | Milestone | Status | Notes |
 | --- | --- | --- |
-| 1. Production contract | 🟡 | Schema and sample are done, and the engine imports jobs without the web app. Still open: Design Studio export (in progress) and full JSON Schema validation (the engine uses hand-written checks). |
+| 1. Production contract | ✅ | Design Studio exports v0.1 jobs, the engine imports them, schema validation is tested. |
 | 2. Virtual cutter | ✅ | Web preview plus the engine motion planner (`engine/src/motion.rs`). |
-| 3. Linux CLI | ✅ | All planned commands, including `inspect` and `machines`, plus `approve`, `run`, `pause`, `resume`, `cancel`. |
-| 4. Local queue (SQLite) | ✅ | WAL-mode SQLite with history. Allowed transitions are enforced, and re-import is refused once a job is approved. |
-| 5. Fake plotter adapter | ✅ | `run` writes `MOVE / BLADE_DOWN / CUT / BLADE_UP` logs and supports pause, resume and cancel. |
-| 6. Roland communication investigation | ⬜ | **Needs Marc at the GS-24.** Not scheduled yet; the cloud workflow comes first. |
+| 3. Linux CLI | ✅ | All planned commands plus `approve`, `run`, `pause`, `resume`, `cancel`. |
+| 4. Local queue (SQLite) | ✅ | Allowed transitions enforced; re-import refused once approved. |
+| 5. Fake plotter adapter | ✅ | Command logs with pause, resume and cancel. |
+| 6. Roland communication investigation | ⬜ | Needs Marc at the GS-24 (Waiting on Marc #5) |
 | 7. Roland GS-24 adapter | ⬜ | After 6 |
 | 8. Local web dashboard | ⬜ | |
-| 9. Cloud connection | ⬜ | Needs Supabase |
+| 9. Cloud connection | ⬜ | Needs the Supabase project; `production_jobs` table is ready for it |
 | 10. Appliance packaging | ⬜ | |
 
-**Production Engine v0.1 target is reached:** import, validate, preview, queue, and run through a fake adapter.
+**Production Engine v0.1 target reached.** Verified end to end: a job exported by the Design Studio code imports, validates, simulates, is approved and runs on the fake plotter (14 cut paths, 1,310 log lines).
 
 ### Engine known limits
 
-- Unsupported SVG features (transforms, arcs, `<use>`) are rejected rather than converted. The Design Studio export must avoid them.
-- The motion plan does not yet apply blade-offset compensation or overcut. Those depend on how the GS-24 handles them itself (Milestone 6).
-- No JSON Schema validation yet. The engine's checks are hand-written.
+- Unsupported SVG features (transforms, arcs, `<use>`) are rejected rather than converted. The Design Studio export avoids them.
+- No blade-offset compensation or overcut yet. That depends on what the GS-24 does itself (Milestone 6).
 
 ## Next steps (in order)
 
-1. **Design Studio "Export production job"** (in progress). Build a v0.1 job with the SHA-256 in the browser and hand it to the virtual cutter. This closes Milestone 1.
-2. **Supabase foundation.** Write migrations for organizations, members, customers, products, quotes, orders, artwork versions and production jobs, with RLS. Needs Marc to pick or create the Supabase project before anything is applied.
-3. Replace the static CRM and quote pages with Supabase data, then connect the MVP 1 workflow end to end.
-4. Proofs and approval, then the production Kanban board.
-5. Roland GS-24 investigation (Milestone 6) when Marc has time at the cutter.
+1. **Apply the schema** to the Supabase project Marc chooses (blocked on Waiting on Marc #1). Run Supabase's security advisors afterwards.
+2. **Login and organization setup:** Supabase Auth sign-in page, create-your-shop flow, Vercel environment variables.
+3. **Customers and Quotes pages on live data:** list, create and edit customers; build quotes from the catalog; accept a quote into an order.
+4. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
+5. **Production board:** Kanban of `production_jobs`; create jobs from approved proofs.
+6. Roland GS-24 investigation (Milestone 6) when Marc has time at the cutter.
 
 ## Build log
 
-- **2026-12-09: engine v0.3.** Enforced state transitions, SVG motion planner (curves, circles, subpaths, mirror, orientation, copies, weed border, passes), `inspect`, `machines`, `approve`, fake plotter `run` with pause/resume/cancel. Sample job orientation set to `auto` because the 24-inch-wide artwork plus a weed border does not fit a 24-inch roll as designed. 22 tests.
-- **2026-12-09: quick fixes.** Removed the duplicate `layout.jsx` (navigation now renders), pinned dependencies with a lockfile, `npm ci` on Vercel, engine verifies the artwork SHA-256, sample job got its real digest.
+- **2026-12-09: database schema.** Supabase migration for MVP 1 with RLS, `accept_quote()`, proof and production guards, and an audit log. Demo seed catalog. 10 database tests run in PGlite. Not yet applied to a project.
+- **2026-12-09: Design Studio production export.** Text outlined with opentype.js and bundled OFL fonts (Archivo Black, Arimo, Anton, Gelasio replace Arial Black, Arial, Impact, Georgia). Per-color cut SVG, SHA-256, approval capture, hand-off to the Virtual Cutter (now with checksum check and curve support). Browser-tested end to end. Engine accepts the schema's `local_path` source kind.
+- **2026-12-09: engine v0.3.** State transitions, SVG motion planner, `inspect`, `machines`, `approve`, fake plotter `run` with pause/resume/cancel. Sample job orientation set to `auto` (24-inch art plus weed border does not fit a 24-inch roll as designed).
+- **2026-12-09: quick fixes.** Removed the duplicate layout (navigation now renders), pinned dependencies, `npm ci` on Vercel, engine verifies the artwork SHA-256.
 - **2026-12-09: progress tracking started.** Reviewed the repo against both planning docs.
