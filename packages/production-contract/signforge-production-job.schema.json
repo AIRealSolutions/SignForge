@@ -98,6 +98,7 @@
           }
         },
         "sha256": {
+          "description": "Lowercase or uppercase hex SHA-256 of the exact artwork bytes (UTF-8 SVG text). Engines reject the job if the artwork does not match.",
           "type": "string",
           "pattern": "^[a-fA-F0-9]{64}$"
         },

@@ -81,6 +81,13 @@ signforge-engine --data-dir /var/lib/signforge status
 
 For a production Raspberry Pi, `/var/lib/signforge` is the recommended eventual location.
 
+## Tests
+
+```bash
+cd engine
+cargo test
+```
+
 ## Durable job states
 
 The engine supports:
@@ -106,6 +113,7 @@ Every state change is timestamped in `job_history`. This gives the future local 
 - Only schema version `0.1` is accepted.
 - Only approved `vinyl_cut` jobs are accepted.
 - Only SVG artwork is accepted.
+- The artwork must match the job's `artwork.sha256`. A job whose artwork changed after approval is rejected at import, validate and simulate.
 - Text must already be converted to outlines.
 - The job must fit the stated material roll width.
 - The machine target must be `virtual_cutter`.

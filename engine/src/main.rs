@@ -357,7 +357,35 @@ fn validate_job(job: &ProductionJob) -> Result<()> {
     }
     if job.production.copies == 0 || job.product.quantity == 0 { bail!("Job quantity and copies must be greater than zero"); }
     if job.machine.target_type != "virtual_cutter" { bail!("Physical machine targets are disabled"); }
+    verify_artwork(job)?;
     Ok(())
+}
+
+/// Reads the artwork exactly as it will be cut. Only offline sources are allowed.
+fn read_artwork(job: &ProductionJob) -> Result<String> {
+    match job.artwork.source.kind.as_str() {
+        "inline" => Ok(job.artwork.source.inline_svg.as_deref().context("inlineSvg is missing")?.to_string()),
+        "local" => {
+            let path = job.artwork.source.local_path.as_deref().context("localPath is missing")?;
+            fs::read_to_string(path).with_context(|| format!("Unable to read artwork: {path}"))
+        }
+        other => bail!("Artwork source kind '{other}' is not available offline"),
+    }
+}
+
+fn artwork_digest(svg: &str) -> String {
+    format!("{:x}", Sha256::digest(svg.as_bytes()))
+}
+
+/// Rejects the job unless the artwork matches the SHA-256 recorded at approval.
+fn verify_artwork(job: &ProductionJob) -> Result<String> {
+    let svg = read_artwork(job)?;
+    let actual = artwork_digest(&svg);
+    let expected = job.artwork.sha256.trim().to_ascii_lowercase();
+    if actual != expected {
+        bail!("Artwork checksum mismatch: job declares {expected}, artwork is {actual}. The artwork changed after approval.");
+    }
+    Ok(svg)
 }
 
 fn print_validation(job: &ProductionJob) {
@@ -365,6 +393,7 @@ fn print_validation(job: &ProductionJob) {
     println!("Approved artwork: YES");
     println!("SVG format: YES");
     println!("Text outlined: YES");
+    println!("Artwork checksum: VERIFIED");
     println!("Fits {:.2}-inch roll: YES", job.material.roll_width_inches);
     println!("Operator confirmation required: {}", job.production.operator_confirmation_required);
     println!("State: validated");
@@ -418,16 +447,8 @@ fn show_history(connection: &Connection, job_id: &str) -> Result<()> {
 }
 
 fn simulate(job: &ProductionJob) -> Result<()> {
-    let svg = match job.artwork.source.kind.as_str() {
-        "inline" => job.artwork.source.inline_svg.as_deref().context("inlineSvg is missing")?.to_string(),
-        "local" => {
-            let path = job.artwork.source.local_path.as_deref().context("localPath is missing")?;
-            fs::read_to_string(path).with_context(|| format!("Unable to read artwork: {path}"))?
-        }
-        other => bail!("Artwork source kind '{other}' is not available offline"),
-    };
-
-    let digest = format!("{:x}", Sha256::digest(svg.as_bytes()));
+    let svg = verify_artwork(job)?;
+    let digest = artwork_digest(&svg);
     let element_count = svg.matches("<path").count()
         + svg.matches("<rect").count()
         + svg.matches("<polygon").count()
@@ -455,3 +476,42 @@ fn simulate(job: &ProductionJob) -> Result<()> {
 }
 
 fn now() -> String { Utc::now().to_rfc3339() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = include_str!("../../packages/production-contract/examples/SF-DEMO-1001.production-job.json");
+
+    fn sample_job() -> ProductionJob {
+        serde_json::from_str(SAMPLE).expect("sample job parses")
+    }
+
+    #[test]
+    fn sample_job_passes_validation() {
+        validate_job(&sample_job()).expect("sample job is valid");
+    }
+
+    #[test]
+    fn checksum_accepts_uppercase_hex() {
+        let mut job = sample_job();
+        job.artwork.sha256 = job.artwork.sha256.to_ascii_uppercase();
+        verify_artwork(&job).expect("uppercase digest is accepted");
+    }
+
+    #[test]
+    fn modified_artwork_is_rejected() {
+        let mut job = sample_job();
+        let svg = job.artwork.source.inline_svg.take().unwrap();
+        job.artwork.source.inline_svg = Some(svg.replace("</svg>", "<rect width=\"1\" height=\"1\"/></svg>"));
+        let error = validate_job(&job).unwrap_err().to_string();
+        assert!(error.contains("checksum mismatch"), "{error}");
+    }
+
+    #[test]
+    fn placeholder_checksum_is_rejected() {
+        let mut job = sample_job();
+        job.artwork.sha256 = "0".repeat(64);
+        assert!(validate_job(&job).is_err());
+    }
+}
