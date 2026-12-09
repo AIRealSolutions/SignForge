@@ -53,7 +53,7 @@
     "weedBorder": true,
     "weedBorderMarginInches": 0.25,
     "registrationMarks": false,
-    "orientation": "as_designed",
+    "orientation": "auto",
     "spacingInches": 0.25,
     "operatorConfirmationRequired": true
   },

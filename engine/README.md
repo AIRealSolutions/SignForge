@@ -1,6 +1,14 @@
 # SignForge Engine
 
-SignForge Engine is the Linux and Raspberry Pi production component for SignForge. Version 0.2 accepts the shared production-job JSON format, validates approved vinyl-cut jobs, stores them in SQLite, records durable job-state history, and runs a virtual simulation summary.
+SignForge Engine is the Linux and Raspberry Pi production component for SignForge.
+
+Version 0.3:
+
+- accepts the shared production-job JSON format
+- validates approved vinyl-cut jobs and verifies the artwork SHA-256
+- stores jobs in SQLite with a timestamped state history and enforced state transitions
+- converts SVG artwork into a machine-independent motion plan
+- runs operator-approved jobs through a **fake plotter**, which writes a command log instead of driving hardware
 
 It deliberately does **not** send USB commands to a physical cutter.
 
@@ -33,29 +41,87 @@ The executable will be located at:
 target/release/signforge-engine
 ```
 
-## Test with the included production job
-
-From the `engine` directory:
+## Tests
 
 ```bash
-./target/release/signforge-engine status
-
-./target/release/signforge-engine import \
-  ../packages/production-contract/examples/SF-DEMO-1001.production-job.json
-
-./target/release/signforge-engine queue
-./target/release/signforge-engine validate SF-DEMO-1001
-./target/release/signforge-engine simulate SF-DEMO-1001
-./target/release/signforge-engine history SF-DEMO-1001
+cd engine
+cargo test
 ```
 
-Change a durable queue state manually during testing:
+## Walk the sample job through production
+
+From the `engine` directory (`E` is shorthand for the binary):
 
 ```bash
-./target/release/signforge-engine set-state SF-DEMO-1001 queued
-./target/release/signforge-engine set-state SF-DEMO-1001 operator-approved
-./target/release/signforge-engine set-state SF-DEMO-1001 completed
+E=./target/release/signforge-engine
+
+$E status
+$E import ../packages/production-contract/examples/SF-DEMO-1001.production-job.json
+$E queue
+$E validate SF-DEMO-1001
+$E simulate SF-DEMO-1001        # motion plan summary; moves the job to ready
+$E inspect SF-DEMO-1001         # details, plan and allowed next states
+$E approve SF-DEMO-1001         # operator types the job ID to confirm
+$E run SF-DEMO-1001             # fake plotter; writes .signforge/logs/<job>-<time>.log
+$E history SF-DEMO-1001
+$E machines
 ```
+
+To try pause, resume and cancel, slow the run down and use a second terminal:
+
+```bash
+$E run SF-DEMO-1001 --step-delay-ms 200
+# in another terminal
+$E pause SF-DEMO-1001
+$E resume SF-DEMO-1001
+$E cancel SF-DEMO-1001
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `status` | Engine version, platform, database and job counts |
+| `import <file>` | Validate and store a production job. Refused if the job is already approved, running or completed. |
+| `validate <job>` | Re-check a job by ID or file path |
+| `queue` | List open jobs in priority order |
+| `simulate <job>` | Build the motion plan and print cut and travel distance, blade lifts, material length and run time |
+| `inspect <job>` | Job details, validation result, motion plan and allowed next states |
+| `machines` | Known machine adapters |
+| `approve <job> [--yes]` | Local operator confirmation: `ready` → `operator_approved` |
+| `run <job> [--step-delay-ms N]` | Run an approved job on the fake plotter |
+| `pause`, `resume`, `cancel <job>` | Control a running job. The run loop checks between steps. |
+| `set-state <job> <state>` | Manual state change, still subject to the transition rules |
+| `history <job>` | Timestamped state history |
+
+## Motion plan
+
+`src/motion.rs` turns the SVG into cut paths in millimetres, measured from the top-left of the material with Y running along the roll.
+
+- **Supported:** `rect`, `line`, `polyline`, `polygon`, `circle`, `ellipse`, and `path` with `M L H V C S Q T Z` (absolute and relative). Curves are flattened into short straight segments.
+- **Applied from the job:** scale from the viewBox to the artwork's physical size, mirror, orientation (`as_designed`, `rotate_90`, or `auto`, which turns the artwork only when that is the only way it fits the roll), copies, spacing, weed border and passes.
+- **Rejected with a clear error:** live text, `transform` attributes, arcs (`A`), raster images, `<use>`, a missing viewBox, and artwork that does not fit the roll.
+
+Paths are ordered nearest-first to reduce travel. The same plan will feed the Roland GS-24 adapter.
+
+## Fake plotter log
+
+```text
+# SignForge fake plotter log. No hardware was driven.
+INIT
+SPEED 15.0
+FORCE 90
+BLADE_OFFSET 0.250
+MOVE 234.950 120.650
+BLADE_DOWN
+CUT 234.950 419.100
+...
+BLADE_UP
+MOVE 0.000 0.000
+END
+```
+
+The log records pauses, resumes and cancellation. On pause the blade is lifted. On resume it returns to the same point before lowering.
 
 ## Local database
 
@@ -65,7 +131,7 @@ By default, the engine creates:
 engine/.signforge/signforge.db
 ```
 
-The SQLite database uses WAL journaling for resilience and currently contains:
+The SQLite database uses WAL journaling for resilience and contains:
 
 - `jobs`
 - `job_history`
@@ -81,54 +147,34 @@ signforge-engine --data-dir /var/lib/signforge status
 
 For a production Raspberry Pi, `/var/lib/signforge` is the recommended eventual location.
 
-## Tests
+## Job states and allowed transitions
 
-```bash
-cd engine
-cargo test
-```
+| From | Allowed next states |
+| --- | --- |
+| `imported` | validated, failed, canceled |
+| `validated` | validated, queued, simulating, failed, canceled |
+| `queued` | validated, simulating, ready, failed, canceled |
+| `simulating` | ready, failed |
+| `ready` | validated, queued, simulating, operator_approved, failed, canceled |
+| `operator_approved` | ready, running, canceled |
+| `running` | paused, completed, failed, canceled |
+| `paused` | running, failed, canceled |
+| `failed` | validated, canceled |
+| `completed`, `canceled` | none (final) |
 
-## Durable job states
+A job can only run after local operator approval. Every change is timestamped in `job_history`.
 
-The engine supports:
-
-```text
-imported
-validated
-queued
-ready
-simulating
-operator_approved
-running
-paused
-completed
-failed
-canceled
-```
-
-Every state change is timestamped in `job_history`. This gives the future local dashboard, cloud synchronization service, and machine drivers one dependable source of truth.
-
-## Version 0.2 safety boundaries
+## Safety boundaries
 
 - Only schema version `0.1` is accepted.
 - Only approved `vinyl_cut` jobs are accepted.
-- Only SVG artwork is accepted.
-- The artwork must match the job's `artwork.sha256`. A job whose artwork changed after approval is rejected at import, validate and simulate.
-- Text must already be converted to outlines.
-- The job must fit the stated material roll width.
+- Only SVG artwork is accepted, and text must already be converted to outlines.
+- The artwork must match the job's `artwork.sha256`. A job whose artwork changed after approval is rejected at import, validate, approve and run.
+- The job, including its weed border, must fit the stated roll width.
 - The machine target must be `virtual_cutter`.
+- Running requires local operator approval. Cloud approval alone never starts a cut.
 - No USB output or Roland commands exist in this version.
-- A future physical-cut command will still require local operator confirmation.
 
 ## Next milestone
 
-The next milestone adds a fake plotter driver. It will consume a normalized motion plan and write commands such as these to a log file:
-
-```text
-MOVE 10.000 10.000
-BLADE_DOWN
-CUT 50.000 10.000
-BLADE_UP
-```
-
-The same machine-independent plan will later feed both the virtual simulator and the Roland GS-24 adapter.
+Milestone 6 is investigating how the Roland GS-24 talks to Linux. It needs the physical machine: USB IDs, device class, permissions, whether CUPS is involved, and its command language. No hardware driver will be written until those facts are confirmed on the actual cutter.

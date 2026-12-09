@@ -4,7 +4,17 @@ use clap::{Parser, Subcommand, ValueEnum};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    io::{BufRead, Write},
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
+
+mod motion;
+mod plotter;
+mod states;
 
 #[derive(Parser)]
 #[command(name = "signforge-engine", version, about = "SignForge Linux production engine")]
@@ -33,6 +43,38 @@ enum Command {
     SetState { job_id: String, state: JobState },
     /// Display the state-transition history for one job.
     History { job_id: String },
+    /// Show a job's details, current state and motion-plan summary.
+    Inspect { job: String },
+    /// List the machine adapters this engine knows about.
+    Machines,
+    /// Operator confirmation: approve a ready job for cutting.
+    Approve {
+        job_id: String,
+        /// Skip the interactive prompt (for scripted testing only).
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Run an operator-approved job through a machine adapter.
+    Run {
+        job_id: String,
+        /// Machine adapter. Only the fake plotter exists in this version.
+        #[arg(long, value_enum, default_value = "fake-plotter")]
+        adapter: Adapter,
+        /// Pause between motion steps, to make pause and cancel testable.
+        #[arg(long, default_value_t = 0)]
+        step_delay_ms: u64,
+    },
+    /// Pause a running job. The run loop lifts the blade and waits.
+    Pause { job_id: String },
+    /// Resume a paused job.
+    Resume { job_id: String },
+    /// Cancel a job. A running job stops at its next step.
+    Cancel { job_id: String },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Adapter {
+    FakePlotter,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -131,8 +173,14 @@ struct Production {
     mirror: bool,
     weed_border: bool,
     weed_border_margin_inches: f64,
+    #[serde(default = "default_orientation")]
+    orientation: String,
+    #[serde(default)]
+    spacing_inches: f64,
     operator_confirmation_required: bool,
 }
+
+fn default_orientation() -> String { "as_designed".into() }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,6 +206,7 @@ fn main() -> Result<()> {
     let mut connection = Connection::open(&database_path)
         .with_context(|| format!("Unable to open {}", database_path.display()))?;
     initialize_database(&connection)?;
+    let data_dir = cli.data_dir.clone();
 
     match cli.command {
         Command::Status => status(&connection, &database_path),
@@ -175,17 +224,26 @@ fn main() -> Result<()> {
             validate_job(&production_job)?;
             update_state(&mut connection, &production_job.job_id, "simulating", "virtual simulation started")?;
             let result = simulate(&production_job);
+            if let Err(error) = &result {
+                eprintln!("Simulation failed: {error:#}");
+            }
             let next_state = if result.is_ok() { "ready" } else { "failed" };
             update_state(&mut connection, &production_job.job_id, next_state, "virtual simulation finished")?;
             result
         }
         Command::SetState { job_id, state } => {
-            ensure_job_exists(&connection, &job_id)?;
-            update_state(&mut connection, &job_id, state.as_str(), "state changed by operator")?;
-            println!("{} -> {}", job_id, state.as_str());
-            Ok(())
+            change_state(&mut connection, &job_id, state.as_str(), "state changed by operator")
         }
         Command::History { job_id } => show_history(&connection, &job_id),
+        Command::Inspect { job } => inspect(&connection, &job),
+        Command::Machines => list_machines(&connection),
+        Command::Approve { job_id, yes } => approve(&mut connection, &job_id, yes),
+        Command::Run { job_id, adapter: Adapter::FakePlotter, step_delay_ms } => {
+            run_fake_plotter(&mut connection, &data_dir, &job_id, step_delay_ms)
+        }
+        Command::Pause { job_id } => change_state(&mut connection, &job_id, "paused", "paused by operator"),
+        Command::Resume { job_id } => change_state(&mut connection, &job_id, "running", "resumed by operator"),
+        Command::Cancel { job_id } => change_state(&mut connection, &job_id, "canceled", "canceled by operator"),
     }
 }
 
@@ -241,6 +299,11 @@ fn initialize_database(connection: &Connection) -> Result<()> {
          VALUES ('virtual-cutter', 'Virtual Cutter', 'virtual_cutter', 'ready', ?1)",
         params![now()],
     )?;
+    connection.execute(
+        "INSERT OR IGNORE INTO machines (machine_id, display_name, driver_type, status, updated_at)
+         VALUES ('fake-plotter', 'Fake Plotter (command log)', 'fake_plotter', 'ready', ?1)",
+        params![now()],
+    )?;
     Ok(())
 }
 
@@ -258,6 +321,7 @@ fn status(connection: &Connection, database_path: &Path) -> Result<()> {
     println!("Database: {}", database_path.display());
     println!("SQLite journal mode: WAL");
     println!("Virtual cutter driver: READY");
+    println!("Fake plotter adapter: READY (writes command logs only)");
     println!("Physical cutter output: DISABLED");
     println!("Jobs: {total} total | {ready} ready | {failed} failed");
     Ok(())
@@ -277,6 +341,11 @@ fn import_job(connection: &mut Connection, file: &Path) -> Result<()> {
         params![job.job_id],
         |row| row.get(0),
     ).optional()?;
+    if let Some(state) = previous_state.as_deref() {
+        if !states::can_reimport(state) {
+            bail!("{} is {state} and cannot be replaced by a re-import", job.job_id);
+        }
+    }
 
     transaction.execute(
         "INSERT INTO jobs (job_id, state, product_name, customer_name, material_name, copies, machine_target, job_json, imported_at, updated_at)
@@ -333,6 +402,7 @@ fn update_state(connection: &mut Connection, job_id: &str, state: &str, note: &s
         params![job_id],
         |row| row.get(0),
     )?;
+    states::check_transition(&previous_state, state)?;
     let timestamp = now();
     transaction.execute(
         "UPDATE jobs SET state = ?2, updated_at = ?3 WHERE job_id = ?1",
@@ -352,13 +422,28 @@ fn validate_job(job: &ProductionJob) -> Result<()> {
     if job.product.product_type != "vinyl_cut" { bail!("Only vinyl_cut jobs are supported"); }
     if job.artwork.format != "svg" { bail!("Only SVG artwork is supported"); }
     if !job.artwork.text_outlined { bail!("Text must be converted to outlines before production"); }
-    if job.product.width_inches > job.material.roll_width_inches && job.product.height_inches > job.material.roll_width_inches {
-        bail!("Artwork does not fit the loaded roll in either orientation");
-    }
     if job.production.copies == 0 || job.product.quantity == 0 { bail!("Job quantity and copies must be greater than zero"); }
     if job.machine.target_type != "virtual_cutter" { bail!("Physical machine targets are disabled"); }
-    verify_artwork(job)?;
+    let svg = verify_artwork(job)?;
+    motion_plan(job, &svg)?;
     Ok(())
+}
+
+fn motion_plan(job: &ProductionJob, svg: &str) -> Result<motion::MotionPlan> {
+    let options = motion::PlanOptions {
+        artwork_width_in: job.artwork.physical_width_inches,
+        artwork_height_in: job.artwork.physical_height_inches,
+        roll_width_in: job.material.roll_width_inches,
+        copies: job.production.copies.max(job.product.quantity),
+        spacing_in: job.production.spacing_inches,
+        mirror: job.production.mirror,
+        orientation: motion::Orientation::parse(&job.production.orientation)?,
+        weed_border: job.production.weed_border,
+        weed_margin_in: job.production.weed_border_margin_inches,
+        passes: job.machine.settings.passes,
+        speed_cm_per_s: job.machine.settings.speed_cm_per_second,
+    };
+    motion::plan(svg, &options)
 }
 
 /// Reads the artwork exactly as it will be cut. Only offline sources are allowed.
@@ -394,7 +479,7 @@ fn print_validation(job: &ProductionJob) {
     println!("SVG format: YES");
     println!("Text outlined: YES");
     println!("Artwork checksum: VERIFIED");
-    println!("Fits {:.2}-inch roll: YES", job.material.roll_width_inches);
+    println!("Fits {:.2}-inch roll: YES (orientation: {})", job.material.roll_width_inches, job.production.orientation);
     println!("Operator confirmation required: {}", job.production.operator_confirmation_required);
     println!("State: validated");
     println!("Physical output: BLOCKED");
@@ -449,30 +534,226 @@ fn show_history(connection: &Connection, job_id: &str) -> Result<()> {
 fn simulate(job: &ProductionJob) -> Result<()> {
     let svg = verify_artwork(job)?;
     let digest = artwork_digest(&svg);
-    let element_count = svg.matches("<path").count()
-        + svg.matches("<rect").count()
-        + svg.matches("<polygon").count()
-        + svg.matches("<polyline").count()
-        + svg.matches("<circle").count()
-        + svg.matches("<ellipse").count();
-    let copies = job.production.copies.max(job.product.quantity);
-    let spacing = 0.25;
-    let material_length = (job.product.height_inches + spacing) * copies as f64;
-    let estimated_seconds = ((job.product.width_inches + job.product.height_inches) * element_count.max(1) as f64 * copies as f64)
-        / (job.machine.settings.speed_cm_per_second * 0.393_700_8).max(0.1);
+    let plan = motion_plan(job, &svg)?;
 
     println!("VIRTUAL CUTTER PLAN");
     println!("Job: {}", job.job_id);
     println!("SVG digest: {digest}");
-    println!("Vector elements detected: {element_count}");
-    println!("Copies: {copies}");
-    println!("Mirror: {}", job.production.mirror);
-    println!("Weed border: {} ({:.2} in)", job.production.weed_border, job.production.weed_border_margin_inches);
-    println!("Estimated material length: {:.2} in", material_length);
-    println!("Estimated run time: {:.1} sec", estimated_seconds);
+    print_plan(job, &plan);
     println!("Driver: virtual_cutter");
     println!("No USB or physical machine commands were generated.");
     Ok(())
+}
+
+fn print_plan(job: &ProductionJob, plan: &motion::MotionPlan) {
+    let inches = |mm: f64| mm / motion::MM_PER_INCH;
+    println!("Copies: {} | Passes: {}", job.production.copies.max(job.product.quantity), job.machine.settings.passes.max(1));
+    println!("Mirror: {} | Rotated 90°: {}", job.production.mirror, plan.rotated);
+    println!("Weed border: {} ({:.2} in)", job.production.weed_border, job.production.weed_border_margin_inches);
+    println!("Cut paths: {} | Blade lifts: {}", plan.paths.len(), plan.blade_lifts);
+    println!("Cut distance: {:.1} in | Travel distance: {:.1} in", inches(plan.cut_mm), inches(plan.travel_mm));
+    println!("Material length: {:.2} in", inches(plan.material_length_mm));
+    println!("Estimated run time: {:.0}m {:02.0}s", (plan.estimated_seconds / 60.0).floor(), plan.estimated_seconds % 60.0);
+    for warning in &plan.warnings {
+        println!("WARNING: {warning}");
+    }
+}
+
+fn current_state(connection: &Connection, job_id: &str) -> Result<String> {
+    connection
+        .query_row("SELECT state FROM jobs WHERE job_id = ?1", params![job_id], |row| row.get(0))
+        .optional()?
+        .with_context(|| format!("Job not found: {job_id}"))
+}
+
+fn change_state(connection: &mut Connection, job_id: &str, state: &str, note: &str) -> Result<()> {
+    let from = current_state(connection, job_id)?;
+    update_state(connection, job_id, state, note)?;
+    println!("{job_id}: {from} -> {state}");
+    Ok(())
+}
+
+fn inspect(connection: &Connection, identifier: &str) -> Result<()> {
+    let job = load_job(connection, identifier)?;
+    let state = current_state(connection, &job.job_id).unwrap_or_else(|_| "not imported".into());
+    println!("JOB {}", job.job_id);
+    println!("State: {state}");
+    println!("Product: {} ({:.2} × {:.2} in, qty {})", job.product.name, job.product.width_inches, job.product.height_inches, job.product.quantity);
+    println!("Material: {} {} {} on {:.2} in roll", job.material.brand, job.material.series, job.material.color_name, job.material.roll_width_inches);
+    println!("Machine target: {} ({})", job.machine.target_type, job.machine.profile_id);
+    println!(
+        "Settings: {:.1} cm/s, {:.0} g, blade offset {:.2} mm",
+        job.machine.settings.speed_cm_per_second, job.machine.settings.force_grams, job.machine.settings.blade_offset_mm
+    );
+    println!("Approval: {}", job.approval.status);
+    match validate_job(&job) {
+        Ok(()) => {
+            let svg = read_artwork(&job)?;
+            println!("Validation: PASS");
+            print_plan(&job, &motion_plan(&job, &svg)?);
+        }
+        Err(error) => println!("Validation: FAIL ({error:#})"),
+    }
+    if state != "not imported" {
+        let next = states::allowed_next(&state);
+        println!("Allowed next states: {}", if next.is_empty() { "none (final)".into() } else { next.join(", ") });
+    }
+    Ok(())
+}
+
+fn list_machines(connection: &Connection) -> Result<()> {
+    let mut statement = connection.prepare("SELECT machine_id, display_name, driver_type, status FROM machines ORDER BY machine_id")?;
+    let rows = statement.query_map([], |row| Ok((
+        row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?,
+    )))?;
+    println!("MACHINES");
+    for row in rows {
+        let (id, name, driver, status) = row?;
+        println!("{id} | {name} | {driver} | {status}");
+    }
+    println!("Physical cutters: none (Roland GS-24 adapter not built yet)");
+    Ok(())
+}
+
+fn approve(connection: &mut Connection, job_id: &str, yes: bool) -> Result<()> {
+    let job = load_job(connection, job_id)?;
+    let state = current_state(connection, job_id)?;
+    states::check_transition(&state, "operator_approved")?;
+    validate_job(&job)?;
+    if !yes {
+        println!("Approve {} ({}) for cutting on {} {} {}?", job.job_id, job.product.name, job.material.brand, job.material.series, job.material.color_name);
+        print!("Check that this material is loaded, then type the job ID to confirm: ");
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().lock().read_line(&mut answer)?;
+        if answer.trim() != job.job_id {
+            bail!("Confirmation did not match. Job was not approved.");
+        }
+    }
+    let operator = std::env::var("USER").or_else(|_| std::env::var("LOGNAME")).unwrap_or_else(|_| "unknown".into());
+    update_state(connection, job_id, "operator_approved", &format!("approved locally by {operator}"))?;
+    println!("{job_id}: ready -> operator_approved");
+    println!("Next: signforge-engine run {job_id}");
+    Ok(())
+}
+
+fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, step_delay_ms: u64) -> Result<()> {
+    let job = load_job(connection, job_id)?;
+    let state = current_state(connection, job_id)?;
+    if state != "operator_approved" {
+        bail!("{job_id} is {state}. A job must be operator_approved before it runs (signforge-engine approve {job_id}).");
+    }
+    // Re-check everything, including the artwork checksum, right before cutting.
+    let svg = match verify_artwork(&job).and_then(|svg| validate_job(&job).map(|_| svg)) {
+        Ok(svg) => svg,
+        Err(error) => {
+            update_state(connection, job_id, "ready", "pre-run check failed; returned to ready")?;
+            return Err(error);
+        }
+    };
+    let plan = motion_plan(&job, &svg)?;
+
+    let logs = data_dir.join("logs");
+    fs::create_dir_all(&logs)?;
+    let log_path = logs.join(format!("{job_id}-{}.log", Utc::now().format("%Y%m%dT%H%M%SZ")));
+    let mut log = std::io::BufWriter::new(fs::File::create(&log_path)?);
+
+    update_state(connection, job_id, "running", "fake plotter run started")?;
+    println!("Running {job_id} on the fake plotter");
+    println!("Log: {}", log_path.display());
+
+    let result = (|| -> Result<&'static str> {
+        let settings = plotter::Settings {
+            speed_cm_per_s: job.machine.settings.speed_cm_per_second,
+            force_grams: job.machine.settings.force_grams,
+            blade_offset_mm: job.machine.settings.blade_offset_mm,
+        };
+        for line in plotter::header(job_id, &settings, &plan) {
+            writeln!(log, "{line}")?;
+        }
+        let steps = plotter::steps(&plan);
+        let mut blade_down = false;
+        let mut position = motion::Point { x: 0.0, y: 0.0 };
+        let check_every = if step_delay_ms > 0 { 1 } else { 50 };
+        for (index, step) in steps.iter().enumerate() {
+            if index % check_every == 0 {
+                match current_state(connection, job_id)?.as_str() {
+                    "running" => {}
+                    "canceled" => {
+                        if blade_down {
+                            writeln!(log, "BLADE_UP")?;
+                        }
+                        writeln!(log, "# CANCELED by operator at step {index} of {}", steps.len())?;
+                        writeln!(log, "END")?;
+                        return Ok("canceled");
+                    }
+                    "paused" => {
+                        if blade_down {
+                            writeln!(log, "BLADE_UP")?;
+                        }
+                        writeln!(log, "# PAUSED at step {index}")?;
+                        log.flush()?;
+                        println!("Paused. Waiting for resume or cancel...");
+                        loop {
+                            thread::sleep(Duration::from_millis(250));
+                            match current_state(connection, job_id)?.as_str() {
+                                "paused" => continue,
+                                "running" => break,
+                                "canceled" => {
+                                    writeln!(log, "# CANCELED while paused")?;
+                                    writeln!(log, "END")?;
+                                    return Ok("canceled");
+                                }
+                                other => bail!("Job moved to unexpected state '{other}' while paused"),
+                            }
+                        }
+                        writeln!(log, "# RESUMED")?;
+                        if blade_down {
+                            writeln!(log, "{}", plotter::Step::Move(position).render())?;
+                            writeln!(log, "BLADE_DOWN")?;
+                        }
+                        println!("Resumed.");
+                    }
+                    other => bail!("Job moved to unexpected state '{other}' during the run"),
+                }
+            }
+            writeln!(log, "{}", step.render())?;
+            match step {
+                plotter::Step::BladeDown => blade_down = true,
+                plotter::Step::BladeUp => blade_down = false,
+                plotter::Step::Move(p) | plotter::Step::Cut(p) => position = *p,
+            }
+            if step_delay_ms > 0 {
+                log.flush()?;
+                thread::sleep(Duration::from_millis(step_delay_ms));
+            }
+        }
+        for line in plotter::footer() {
+            writeln!(log, "{line}")?;
+        }
+        log.flush()?;
+        Ok("completed")
+    })();
+
+    log.flush().ok();
+    match result {
+        Ok("completed") => {
+            update_state(connection, job_id, "completed", &format!("fake plotter finished; log {}", log_path.display()))?;
+            println!("Completed {job_id}: {} paths, {:.1} in cut", plan.paths.len(), plan.cut_mm / motion::MM_PER_INCH);
+            Ok(())
+        }
+        Ok(_) => {
+            println!("{job_id} was canceled. Partial log kept at {}", log_path.display());
+            Ok(())
+        }
+        Err(error) => {
+            let state = current_state(connection, job_id).unwrap_or_default();
+            if state == "running" || state == "paused" {
+                update_state(connection, job_id, "failed", &format!("fake plotter error: {error:#}"))?;
+            }
+            Err(error)
+        }
+    }
 }
 
 fn now() -> String { Utc::now().to_rfc3339() }
