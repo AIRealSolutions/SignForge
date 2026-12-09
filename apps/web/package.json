@@ -21,6 +21,7 @@
     "typescript": "7.0.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@fontsource/anton": "5.3.1",
     "@fontsource/archivo-black": "5.3.1",
     "@fontsource/arimo": "5.3.1",
