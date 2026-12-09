@@ -45,7 +45,7 @@ Exit criteria:
 
 ### Milestone 2 — Virtual cutter
 
-Status: **complete** (web, `/production/virtual-cutter`). The engine `simulate` command gives a summary only.
+Status: **complete**. The web preview is at `/production/virtual-cutter`, and the engine builds the same kind of motion plan in `engine/src/motion.rs` (used by `simulate`, `inspect` and `run`).
 
 The virtual cutter will consume a v0.1 production job and create a normalized motion plan.
 
@@ -66,7 +66,7 @@ The motion plan—not the raw SVG—will later be handed to machine adapters.
 
 ### Milestone 3 — Linux command-line engine
 
-Status: **complete** (engine v0.2). It implements `status`, `import`, `queue`, `validate <job-id>`, `simulate`, `set-state` and `history`. `inspect` and `machines` are still to do.
+Status: **complete** (engine v0.3). All planned commands exist, plus `history`, `set-state`, `approve`, `run`, `pause`, `resume` and `cancel`. `validate` accepts a job ID or a file path.
 
 Create a standalone CLI with no cloud dependency.
 
@@ -92,7 +92,7 @@ Supported targets:
 
 ### Milestone 4 — Local queue
 
-Status: **complete** (engine v0.2). SQLite runs in WAL mode, and every change is recorded in `job_history`. Still to do: enforce the allowed state transitions.
+Status: **complete** (engine v0.3). SQLite runs in WAL mode, every change is recorded in `job_history`, and allowed state transitions are enforced (see `engine/src/states.rs`).
 
 Use SQLite for restart-safe job state.
 
@@ -116,7 +116,7 @@ The engine must not lose an imported job during a reboot or internet outage.
 
 ### Milestone 5 — Fake plotter adapter
 
-Status: **next up**.
+Status: **complete** (engine v0.3). `run` writes `MOVE`, `BLADE_DOWN`, `CUT` and `BLADE_UP` commands to a log file and supports pause, resume and cancel from another terminal.
 
 Translate a normalized motion plan into a human-readable command log rather than sending data to hardware.
 
@@ -132,6 +132,8 @@ TOOL UP
 This proves queue execution, cancellation, logging, and adapter boundaries without risking material or equipment.
 
 ### Milestone 6 — Roland communication investigation
+
+Status: **next up. Needs Marc at the GS-24 with a Linux machine or Raspberry Pi.**
 
 Test the actual GS-24 from Linux and document:
 
@@ -213,6 +215,8 @@ Cloud approval alone must never begin physical cutting.
 ## Version targets
 
 ### Production Engine v0.1
+
+Status: **reached** (shipped as engine crate version 0.3.0).
 
 Import a production job locally, validate it, preview it in the virtual cutter, queue it, and execute it through a fake adapter.
 

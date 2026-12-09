@@ -1,6 +1,6 @@
 # SignForge Progress
 
-Last reviewed: 2026-12-09 (quick fixes applied)
+Last updated: 2026-12-09
 
 This file tracks what is actually in the repository against the two planning documents:
 
@@ -9,18 +9,31 @@ This file tracks what is actually in the repository against the two planning doc
 
 Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
+## For the schedule agent
+
+**Current focus:** Design Studio "Export production job" (closes engine Milestone 1), then the Supabase foundation for MVP 1.
+
+**Waiting on Marc** (things only Marc can do, most urgent first):
+
+| # | Task | Where | Time | Unblocks |
+| --- | --- | --- | --- | --- |
+| 1 | Review and merge branch `claude/plan-progress-review-r4t5lx` into `main` on GitHub | Computer | 10 min | Vercel deploys the nav fix, pinned dependencies and the new engine |
+| 2 | After the merge, open the live Vercel site and check that the top navigation shows and every page loads | Computer or phone | 5 min | Confirms the `npm ci` install change works on Vercel |
+| 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
+
+Nothing is blocked on Marc for the build itself yet. The next steps below can continue without him until the Supabase step.
+
 ## Snapshot
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Web app shell (Next.js App Router) | 🟡 | Builds cleanly (`next build`, 8 static routes), and the site navigation renders. Dependencies are pinned with a committed lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
+| Web app shell (Next.js App Router) | 🟡 | Builds cleanly (8 static routes), and the site navigation renders. Dependencies are pinned with a committed lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
 | Data layer (Supabase) | ⬜ | No Supabase project, migrations, auth or RLS. Every page uses hard-coded sample data. |
 | Design Studio | 🟡 | Working client-side editor: SVG export, localStorage drafts. No production-job export yet. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
-| Production contract v0.1 | ✅ | JSON Schema plus a sample job. |
+| Production contract v0.1 | ✅ | JSON Schema plus a sample job with a real artwork checksum. |
 | Virtual cutter (web) | ✅ | Parses the job's SVG, builds a motion plan and animates playback. |
-| Linux engine CLI v0.2 | ✅ | Rust CLI with a SQLite queue and state history. Verifies the artwork SHA-256. 4 unit tests. |
-| Fake plotter adapter | ⬜ | Next engine milestone. |
+| Linux engine v0.3 | ✅ | Rust CLI: SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. 22 unit tests. |
 | Roland GS-24 | ⬜ | Not investigated on hardware yet. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` from the root lockfile and builds `apps/web`. No environment variables or domain configured in the repo. |
 
@@ -38,15 +51,10 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 ### Known issues
 
-1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused. Pick one toolchain; the requirements doc says pnpm.
-2. The lint, typecheck and test scripts are placeholders. No Vitest or Playwright yet.
+1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused. Pick one toolchain (see Waiting on Marc #3).
+2. The web lint, typecheck and test scripts are placeholders. No Vitest or Playwright yet.
 3. Real contact details (name, email, phone) are hard-coded in sample data. Move them to seed data or the database before any public deployment.
-
-Fixed on 2026-12-09:
-
-- Deleted the duplicate `layout.jsx`. The site navigation now renders on every page.
-- Pinned every dependency to an exact version and committed `package-lock.json`.
-- (Correction: the Inventory nav link does work; `/dashboard` has an `#inventory` section.)
+4. The web virtual cutter understands fewer SVG features than the engine (no curves, circles or multiple subpaths in one path), so its estimates can differ from `signforge-engine simulate`.
 
 ## MVP 1 checklist: vinyl and real-estate workflow
 
@@ -73,34 +81,35 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 | Milestone | Status | Notes |
 | --- | --- | --- |
-| 1. Production contract | 🟡 | Schema and sample are done, and the engine imports jobs without the web app. Still open: the Design Studio cannot export a production job, and nothing runs full JSON Schema validation (the engine uses hand-written checks). |
-| 2. Virtual cutter | ✅ | Implemented in the web app (`/production/virtual-cutter`). The engine `simulate` command gives a simpler summary: element count, material length and run-time estimate. |
-| 3. Linux CLI | ✅ | Commands: `status`, `import`, `queue`, `validate`, `simulate`, `set-state`, `history`, plus `--data-dir`. The planned `inspect` and `machines` are not implemented, and `validate` works on an imported job ID rather than a file. |
-| 4. Local queue (SQLite) | ✅ | WAL-mode SQLite with `jobs`, `job_history`, `machines`, `materials` and `settings`. The state names differ from the roadmap (see below). |
-| 5. Fake plotter adapter | ⬜ | **Next up.** |
-| 6. Roland communication investigation | ⬜ | Needs the physical GS-24 |
-| 7. Roland GS-24 adapter | ⬜ | |
+| 1. Production contract | 🟡 | Schema and sample are done, and the engine imports jobs without the web app. Still open: Design Studio export (in progress) and full JSON Schema validation (the engine uses hand-written checks). |
+| 2. Virtual cutter | ✅ | Web preview plus the engine motion planner (`engine/src/motion.rs`). |
+| 3. Linux CLI | ✅ | All planned commands, including `inspect` and `machines`, plus `approve`, `run`, `pause`, `resume`, `cancel`. |
+| 4. Local queue (SQLite) | ✅ | WAL-mode SQLite with history. Allowed transitions are enforced, and re-import is refused once a job is approved. |
+| 5. Fake plotter adapter | ✅ | `run` writes `MOVE / BLADE_DOWN / CUT / BLADE_UP` logs and supports pause, resume and cancel. |
+| 6. Roland communication investigation | ⬜ | **Needs Marc at the GS-24.** Not scheduled yet; the cloud workflow comes first. |
+| 7. Roland GS-24 adapter | ⬜ | After 6 |
 | 8. Local web dashboard | ⬜ | |
-| 9. Cloud connection | ⬜ | |
+| 9. Cloud connection | ⬜ | Needs Supabase |
 | 10. Appliance packaging | ⬜ | |
 
-Implemented engine states: `imported, validated, queued, ready, simulating, operator_approved, running, paused, completed, failed, canceled`. The roadmap has been updated to match.
+**Production Engine v0.1 target is reached:** import, validate, preview, queue, and run through a fake adapter.
 
-### Engine gaps found in review
+### Engine known limits
 
-- `set-state` accepts any transition, for example `imported` → `completed`. Add a transition table before any physical adapter exists.
-- Test coverage is minimal: 4 unit tests covering validation and the checksum.
+- Unsupported SVG features (transforms, arcs, `<use>`) are rejected rather than converted. The Design Studio export must avoid them.
+- The motion plan does not yet apply blade-offset compensation or overcut. Those depend on how the GS-24 handles them itself (Milestone 6).
+- No JSON Schema validation yet. The engine's checks are hand-written.
 
-Fixed on 2026-12-09:
+## Next steps (in order)
 
-- The artwork SHA-256 is now verified at `import`, `validate` and `simulate`. A job whose artwork changed after approval is rejected. The sample job now carries its real digest instead of an all-zero placeholder.
-- `engine/target/` is in `.gitignore`, and `Cargo.lock` is committed.
+1. **Design Studio "Export production job"** (in progress). Build a v0.1 job with the SHA-256 in the browser and hand it to the virtual cutter. This closes Milestone 1.
+2. **Supabase foundation.** Write migrations for organizations, members, customers, products, quotes, orders, artwork versions and production jobs, with RLS. Needs Marc to pick or create the Supabase project before anything is applied.
+3. Replace the static CRM and quote pages with Supabase data, then connect the MVP 1 workflow end to end.
+4. Proofs and approval, then the production Kanban board.
+5. Roland GS-24 investigation (Milestone 6) when Marc has time at the cutter.
 
-## Recommended next steps (in order)
+## Build log
 
-1. ~~Quick fixes~~ (done 2026-12-09).
-2. Engine safety: enforce allowed state transitions and expand `cargo test` coverage. (Checksum verification is done.)
-3. Fake plotter adapter (engine Milestone 5), which completes Production Engine v0.1.
-4. Design Studio "Export production job" that produces a v0.1 JSON file with the SHA-256 (closes Milestone 1).
-5. Supabase foundation: project, migrations for organizations, users, customers, products, quotes, orders, artwork and jobs, Auth, and RLS. Then replace the static CRM and quote data.
-6. Connect the MVP 1 vertical workflow end to end, then proofs and approval, then the Kanban board.
+- **2026-12-09: engine v0.3.** Enforced state transitions, SVG motion planner (curves, circles, subpaths, mirror, orientation, copies, weed border, passes), `inspect`, `machines`, `approve`, fake plotter `run` with pause/resume/cancel. Sample job orientation set to `auto` because the 24-inch-wide artwork plus a weed border does not fit a 24-inch roll as designed. 22 tests.
+- **2026-12-09: quick fixes.** Removed the duplicate `layout.jsx` (navigation now renders), pinned dependencies with a lockfile, `npm ci` on Vercel, engine verifies the artwork SHA-256, sample job got its real digest.
+- **2026-12-09: progress tracking started.** Reviewed the repo against both planning docs.
