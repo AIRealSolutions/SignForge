@@ -12,9 +12,11 @@ The production system is divided into three layers:
 
 ## Ordered implementation plan
 
+Current status is tracked in [`progress.md`](progress.md).
+
 ### Milestone 1 — Production contract
 
-Status: **in progress**
+Status: **mostly complete**. The schema, the sample job and engine import are done. Still open: Design Studio export and full JSON Schema validation.
 
 Define a versioned JSON document that is the only supported handoff between the cloud application, virtual cutter, Linux engine, and physical machine adapters.
 
@@ -43,6 +45,8 @@ Exit criteria:
 
 ### Milestone 2 — Virtual cutter
 
+Status: **complete** (web, `/production/virtual-cutter`). The engine `simulate` command gives a summary only.
+
 The virtual cutter will consume a v0.1 production job and create a normalized motion plan.
 
 Initial outputs:
@@ -61,6 +65,8 @@ Initial outputs:
 The motion plan—not the raw SVG—will later be handed to machine adapters.
 
 ### Milestone 3 — Linux command-line engine
+
+Status: **complete** (engine v0.2). It implements `status`, `import`, `queue`, `validate <job-id>`, `simulate`, `set-state` and `history`. `inspect` and `machines` are still to do.
 
 Create a standalone CLI with no cloud dependency.
 
@@ -86,14 +92,19 @@ Supported targets:
 
 ### Milestone 4 — Local queue
 
+Status: **complete** (engine v0.2). SQLite runs in WAL mode, and every change is recorded in `job_history`. Still to do: enforce the allowed state transitions.
+
 Use SQLite for restart-safe job state.
 
-States:
+States (as implemented):
 
 ```text
-downloaded
+imported
 validated
+queued
 ready
+simulating
+operator_approved
 running
 paused
 completed
@@ -104,6 +115,8 @@ canceled
 The engine must not lose an imported job during a reboot or internet outage.
 
 ### Milestone 5 — Fake plotter adapter
+
+Status: **next up**.
 
 Translate a normalized motion plan into a human-readable command log rather than sending data to hardware.
 
