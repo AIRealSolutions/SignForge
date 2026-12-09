@@ -20,7 +20,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | # | Task | Where | Time | Unblocks |
 | --- | --- | --- | --- | --- |
 | 1 | **Choose the Supabase project for SignForge.** Recommended: create a new project named "SignForge" (may add cost on a paid plan). The alternative is reusing the existing "AIrealsolutions.com" project, but its tables would mix with that site's. Tell Claude which one; Claude will apply the migration. | Supabase dashboard or tell Claude | 5–10 min | Live data, login, everything in MVP 1 |
-| 2 | Review and merge branch `claude/plan-progress-review-r4t5lx` into `main` on GitHub (8 commits: fixes, engine v0.3, production export, database schema) | Computer | 15 min | Vercel deploys the new Design Studio export and the nav fix |
+| 2 | Review and merge branch `claude/plan-progress-review-r4t5lx` into `main` on GitHub (10 commits: fixes, engine v0.3, production export, database schema) | Computer | 15 min | Vercel deploys the new Design Studio export and the nav fix |
 | 3 | After the merge, open the live site. Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
 | 4 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
 | 5 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
