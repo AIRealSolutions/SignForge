@@ -1,6 +1,6 @@
 # SignForge Progress
 
-Last reviewed: 2026-12-09
+Last reviewed: 2026-12-09 (quick fixes applied)
 
 This file tracks what is actually in the repository against the two planning documents:
 
@@ -13,16 +13,16 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Web app shell (Next.js App Router) | 🟡 | Builds cleanly (`next build`, 8 static routes). Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
+| Web app shell (Next.js App Router) | 🟡 | Builds cleanly (`next build`, 8 static routes), and the site navigation renders. Dependencies are pinned with a committed lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
 | Data layer (Supabase) | ⬜ | No Supabase project, migrations, auth or RLS. Every page uses hard-coded sample data. |
 | Design Studio | 🟡 | Working client-side editor: SVG export, localStorage drafts. No production-job export yet. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
 | Production contract v0.1 | ✅ | JSON Schema plus a sample job. |
 | Virtual cutter (web) | ✅ | Parses the job's SVG, builds a motion plan and animates playback. |
-| Linux engine CLI v0.2 | ✅ | Rust CLI with a SQLite queue and state history. Tested against the sample job. |
+| Linux engine CLI v0.2 | ✅ | Rust CLI with a SQLite queue and state history. Verifies the artwork SHA-256. 4 unit tests. |
 | Fake plotter adapter | ⬜ | Next engine milestone. |
 | Roland GS-24 | ⬜ | Not investigated on hardware yet. |
-| Deployment | 🟡 | `vercel.json` builds `apps/web` with npm. No environment variables or domain configured in the repo. |
+| Deployment | 🟡 | `vercel.json` installs with `npm ci` from the root lockfile and builds `apps/web`. No environment variables or domain configured in the repo. |
 
 ## Web application: `apps/web`
 
@@ -38,12 +38,15 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 ### Known issues
 
-1. **Duplicate root layouts.** Both `src/app/layout.js` and `src/app/layout.jsx` exist. The build uses `layout.jsx`, which has no header, so **the site navigation in `layout.js` is not rendered on any page** (checked in the built HTML). Fix: delete `layout.jsx`.
-2. Every dependency is pinned to `latest`, which makes builds non-reproducible. Pin versions and commit a lockfile.
-3. The root `package.json` uses npm workspaces, while `pnpm-workspace.yaml` and `turbo.json` are also present and unused. Pick one toolchain; the requirements doc says pnpm.
-4. The lint, typecheck and test scripts are placeholders. No Vitest or Playwright yet.
-5. The Inventory nav links point to `/dashboard#inventory`, which has no matching section.
-6. Real contact details (name, email, phone) are hard-coded in sample data. Move them to seed data or the database before any public deployment.
+1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused. Pick one toolchain; the requirements doc says pnpm.
+2. The lint, typecheck and test scripts are placeholders. No Vitest or Playwright yet.
+3. Real contact details (name, email, phone) are hard-coded in sample data. Move them to seed data or the database before any public deployment.
+
+Fixed on 2026-12-09:
+
+- Deleted the duplicate `layout.jsx`. The site navigation now renders on every page.
+- Pinned every dependency to an exact version and committed `package-lock.json`.
+- (Correction: the Inventory nav link does work; `/dashboard` has an `#inventory` section.)
 
 ## MVP 1 checklist: vinyl and real-estate workflow
 
@@ -85,15 +88,18 @@ Implemented engine states: `imported, validated, queued, ready, simulating, oper
 
 ### Engine gaps found in review
 
-- **The artwork SHA-256 is not verified.** `simulate` computes a digest and prints it, but never compares it with `artwork.sha256` from the job. The contract requires an integrity check.
 - `set-state` accepts any transition, for example `imported` → `completed`. Add a transition table before any physical adapter exists.
-- No unit tests (`cargo test` has 0 tests).
-- `engine/target/` is not in `.gitignore`.
+- Test coverage is minimal: 4 unit tests covering validation and the checksum.
+
+Fixed on 2026-12-09:
+
+- The artwork SHA-256 is now verified at `import`, `validate` and `simulate`. A job whose artwork changed after approval is rejected. The sample job now carries its real digest instead of an all-zero placeholder.
+- `engine/target/` is in `.gitignore`, and `Cargo.lock` is committed.
 
 ## Recommended next steps (in order)
 
-1. Quick fixes: delete `apps/web/src/app/layout.jsx`, pin dependency versions, add `engine/target/` to `.gitignore`.
-2. Engine safety: verify the artwork SHA-256 against the job, enforce allowed state transitions, add `cargo test` coverage.
+1. ~~Quick fixes~~ (done 2026-12-09).
+2. Engine safety: enforce allowed state transitions and expand `cargo test` coverage. (Checksum verification is done.)
 3. Fake plotter adapter (engine Milestone 5), which completes Production Engine v0.1.
 4. Design Studio "Export production job" that produces a v0.1 JSON file with the SHA-256 (closes Milestone 1).
 5. Supabase foundation: project, migrations for organizations, users, customers, products, quotes, orders, artwork and jobs, Auth, and RLS. Then replace the static CRM and quote data.
