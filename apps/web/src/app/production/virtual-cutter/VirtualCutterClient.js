@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./VirtualCutter.module.css";
+import { parseSvgPaths, sha256Hex } from "../../../lib/cutGeometry";
+import { VIRTUAL_CUTTER_HANDOFF_KEY } from "../../../lib/productionJob";
 
 const DEFAULT_JOB = {
   schemaVersion: "0.1",
@@ -14,6 +16,7 @@ const DEFAULT_JOB = {
     physicalWidthInches: 24,
     physicalHeightInches: 18,
     textOutlined: true,
+    sha256: "3a1cc5e59b4e18eaa31ec7c1460750ac3a90bec80bdaa67fdfc3b1000850a76d",
     source: {
       kind: "inline",
       inlineSvg: '<svg xmlns="http://www.w3.org/2000/svg" width="24in" height="18in" viewBox="0 0 960 720"><rect x="80" y="80" width="800" height="560" fill="none" stroke="#000000" stroke-width="4"/><path d="M180 360 H650 V280 L820 360 L650 440 V360 Z" fill="none" stroke="#000000" stroke-width="4"/></svg>'
@@ -26,91 +29,6 @@ const DEFAULT_JOB = {
 
 function distance(a, b) {
   return Math.hypot(b.x - a.x, b.y - a.y);
-}
-
-function parseNumbers(value) {
-  return value.trim().split(/[ ,]+/).map(Number).filter(Number.isFinite);
-}
-
-function parsePathData(data) {
-  const tokens = data.match(/[a-zA-Z]|-?\d*\.?\d+/g) || [];
-  const segments = [];
-  let index = 0;
-  let command = null;
-  let current = { x: 0, y: 0 };
-  let start = { x: 0, y: 0 };
-
-  while (index < tokens.length) {
-    if (/^[a-zA-Z]$/.test(tokens[index])) command = tokens[index++];
-    if (!command) break;
-    const relative = command === command.toLowerCase();
-    const upper = command.toUpperCase();
-
-    if (upper === "M" || upper === "L") {
-      const x = Number(tokens[index++]);
-      const y = Number(tokens[index++]);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) break;
-      const next = { x: relative ? current.x + x : x, y: relative ? current.y + y : y };
-      if (upper === "M") start = next;
-      else segments.push({ from: current, to: next, kind: "cut" });
-      current = next;
-      if (upper === "M") command = relative ? "l" : "L";
-    } else if (upper === "H") {
-      const x = Number(tokens[index++]);
-      const next = { x: relative ? current.x + x : x, y: current.y };
-      segments.push({ from: current, to: next, kind: "cut" });
-      current = next;
-    } else if (upper === "V") {
-      const y = Number(tokens[index++]);
-      const next = { x: current.x, y: relative ? current.y + y : y };
-      segments.push({ from: current, to: next, kind: "cut" });
-      current = next;
-    } else if (upper === "Z") {
-      segments.push({ from: current, to: start, kind: "cut" });
-      current = start;
-      command = null;
-    } else {
-      break;
-    }
-  }
-  return segments;
-}
-
-function parseSvg(svg) {
-  if (typeof DOMParser === "undefined") return null;
-  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-  if (doc.querySelector("parsererror")) throw new Error("Artwork contains invalid SVG markup.");
-  const root = doc.documentElement;
-  const viewBox = parseNumbers(root.getAttribute("viewBox") || "0 0 1000 1000");
-  const [minX = 0, minY = 0, width = 1000, height = 1000] = viewBox;
-  const paths = [];
-
-  root.querySelectorAll("rect").forEach((rect) => {
-    const x = Number(rect.getAttribute("x") || 0);
-    const y = Number(rect.getAttribute("y") || 0);
-    const w = Number(rect.getAttribute("width") || 0);
-    const h = Number(rect.getAttribute("height") || 0);
-    paths.push([
-      { x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }, { x, y }
-    ]);
-  });
-
-  root.querySelectorAll("polyline, polygon").forEach((shape) => {
-    const nums = parseNumbers(shape.getAttribute("points") || "");
-    const points = [];
-    for (let i = 0; i < nums.length - 1; i += 2) points.push({ x: nums[i], y: nums[i + 1] });
-    if (shape.tagName.toLowerCase() === "polygon" && points.length) points.push(points[0]);
-    if (points.length > 1) paths.push(points);
-  });
-
-  root.querySelectorAll("path").forEach((path) => {
-    const segments = parsePathData(path.getAttribute("d") || "");
-    if (!segments.length) return;
-    const points = [segments[0].from, ...segments.map((segment) => segment.to)];
-    paths.push(points);
-  });
-
-  return { minX, minY, width, height, paths };
 }
 
 function buildPlan(parsed, job) {
@@ -162,17 +80,22 @@ export default function VirtualCutterClient() {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(5);
+  const [checksum, setChecksum] = useState("unchecked");
+  const [notice, setNotice] = useState("");
   const timerRef = useRef(null);
 
   function loadJob(raw = jobText) {
     try {
       const nextJob = JSON.parse(raw);
-      if (nextJob.approval?.status !== "approved") throw new Error("Production job must be approved before simulation.");
       if (nextJob.product?.productType !== "vinyl_cut") throw new Error("Virtual Cutter v0.1 only accepts vinyl_cut jobs.");
       const svg = nextJob.artwork?.source?.inlineSvg;
       if (!svg) throw new Error("This release requires inline SVG artwork.");
-      const nextParsed = parseSvg(svg);
-      if (!nextParsed?.paths.length) throw new Error("No supported cut paths were found. v0.1 supports rect, polygon, polyline and basic M/L/H/V/Z paths.");
+      const nextParsed = parseSvgPaths(svg);
+      if (!nextParsed.paths.length) throw new Error("No cut paths were found in the artwork.");
+      setChecksum("checking");
+      sha256Hex(svg).then((digest) => {
+        setChecksum(digest === String(nextJob.artwork?.sha256 || "").toLowerCase() ? "verified" : "mismatch");
+      }).catch(() => setChecksum("unavailable"));
       const nextPlan = buildPlan(nextParsed, nextJob);
       setJob(nextJob);
       setParsed(nextParsed);
@@ -188,6 +111,14 @@ export default function VirtualCutterClient() {
   }
 
   useEffect(() => {
+    const handoff = localStorage.getItem(VIRTUAL_CUTTER_HANDOFF_KEY);
+    if (handoff) {
+      localStorage.removeItem(VIRTUAL_CUTTER_HANDOFF_KEY);
+      setJobText(handoff);
+      setNotice("Loaded the job sent from the Design Studio.");
+      loadJob(handoff);
+      return;
+    }
     loadJob(jobText);
     // Initial demonstration load only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -241,11 +172,15 @@ export default function VirtualCutterClient() {
         <aside className={styles.jobPanel}>
           <div className={styles.panelTitle}><span>Production job</span><strong>{job.jobId}</strong></div>
           <textarea aria-label="Production job JSON" onChange={(event) => setJobText(event.target.value)} spellCheck="false" value={jobText} />
+          {notice && <p className={styles.notice}>{notice}</p>}
           {error && <p className={styles.error}>{error}</p>}
+          {plan && job.approval?.status !== "approved" && <p className={styles.error}>Preview only: this job is {job.approval?.status || "not approved"}. The engine will refuse to run it.</p>}
+          {checksum === "mismatch" && <p className={styles.error}>Artwork checksum does not match. The artwork changed after the job was created.</p>}
           <div className={styles.jobFacts}>
             <span>Approval<strong>{job.approval?.status || "unknown"}</strong></span>
             <span>Material<strong>{job.material?.series || "—"} {job.material?.colorName || ""}</strong></span>
             <span>Machine<strong>{job.machine?.profileId || "—"}</strong></span>
+            <span>Checksum<strong>{checksum}</strong></span>
           </div>
         </aside>
 
@@ -303,6 +238,7 @@ export default function VirtualCutterClient() {
             <p>Virtual cutter console</p>
             <code>JOB {job.jobId}</code>
             <code>APPROVAL {job.approval?.status?.toUpperCase()}</code>
+            <code>CHECKSUM {checksum.toUpperCase()}</code>
             <code>PATHS {plan?.stats.paths ?? 0}</code>
             <code>STEP {step}/{plan?.moves.length ?? 0}</code>
             <code>MODE {currentMove?.kind?.toUpperCase() || "IDLE"}</code>

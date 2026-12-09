@@ -10,6 +10,7 @@
 .panelTitle { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; color: var(--muted); font-size: .78rem; }
 .panelTitle strong { color: var(--accent); }
 .jobPanel textarea { min-height: 430px; resize: vertical; border-radius: .7rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; line-height: 1.45; }
+.notice { margin: .8rem 0 0; padding: .7rem; border: 1px solid rgba(110, 231, 183, .4); border-radius: .6rem; background: rgba(110, 231, 183, .08); color: #a7f3d0; font-size: .8rem; line-height: 1.4; }
 .error { margin: .8rem 0 0; padding: .7rem; border: 1px solid rgba(248, 113, 113, .45); border-radius: .6rem; background: rgba(248, 113, 113, .08); color: #fca5a5; font-size: .8rem; line-height: 1.4; }
 .jobFacts { display: grid; gap: .65rem; margin-top: .9rem; }
 .jobFacts span { display: grid; gap: .2rem; color: #7f8998; font-size: .72rem; }

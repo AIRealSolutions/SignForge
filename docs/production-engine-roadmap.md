@@ -16,7 +16,7 @@ Current status is tracked in [`progress.md`](progress.md).
 
 ### Milestone 1 — Production contract
 
-Status: **mostly complete**. The schema, the sample job and engine import are done. Still open: Design Studio export and full JSON Schema validation.
+Status: **complete**. The Design Studio exports v0.1 jobs (text outlined, SHA-256 computed in the browser), the engine imports them without the web app, and `npm test` validates jobs against the JSON Schema (valid jobs pass, broken ones are rejected).
 
 Define a versioned JSON document that is the only supported handoff between the cloud application, virtual cutter, Linux engine, and physical machine adapters.
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { DEFAULT_FONT, FONTS, loadFonts, normalizeFont } from "../../lib/fonts";
+import { buildProductionJob, VIRTUAL_CUTTER_HANDOFF_KEY } from "../../lib/productionJob";
 
 const PRODUCT_SIZES = {
   "18x24": { label: "18 × 24 Yard Sign", width: 24, height: 18 },
@@ -17,10 +19,10 @@ const COLORS = [
 ];
 
 const initialObjects = [
-  { id: "brand", type: "text", name: "Lightkeeper Realty", text: "LIGHTKEEPER REALTY", x: 50, y: 18, width: 72, height: 10, fontSize: 22, fontFamily: "Arial Black", color: "#ffffff", rotation: 0, visible: true },
-  { id: "headline", type: "text", name: "OPEN HOUSE", text: "OPEN HOUSE", x: 50, y: 40, width: 82, height: 22, fontSize: 58, fontFamily: "Arial Black", color: "#f59e0b", rotation: 0, visible: true },
+  { id: "brand", type: "text", name: "Lightkeeper Realty", text: "LIGHTKEEPER REALTY", x: 50, y: 18, width: 72, height: 10, fontSize: 22, fontFamily: DEFAULT_FONT, color: "#ffffff", rotation: 0, visible: true },
+  { id: "headline", type: "text", name: "OPEN HOUSE", text: "OPEN HOUSE", x: 50, y: 40, width: 82, height: 22, fontSize: 58, fontFamily: DEFAULT_FONT, color: "#f59e0b", rotation: 0, visible: true },
   { id: "arrow", type: "shape", name: "Directional arrow", shape: "arrow", x: 50, y: 64, width: 42, height: 18, color: "#f59e0b", rotation: 0, visible: true },
-  { id: "phone", type: "text", name: "Phone number", text: "910-363-6147", x: 50, y: 84, width: 58, height: 10, fontSize: 24, fontFamily: "Arial Black", color: "#ffffff", rotation: 0, visible: true },
+  { id: "phone", type: "text", name: "Phone number", text: "910-363-6147", x: 50, y: 84, width: 58, height: 10, fontSize: 24, fontFamily: DEFAULT_FONT, color: "#ffffff", rotation: 0, visible: true },
 ];
 
 function clamp(value, min, max) {
@@ -35,12 +37,22 @@ export default function DesignStudioClient() {
   const [mirrored, setMirrored] = useState(false);
   const [showSafeArea, setShowSafeArea] = useState(true);
   const [status, setStatus] = useState("Ready");
+  const [cutColor, setCutColor] = useState("");
+  const [copies, setCopies] = useState(1);
+  const [weedBorder, setWeedBorder] = useState(true);
+  const [rollWidth, setRollWidth] = useState(24);
+  const [customerName, setCustomerName] = useState("");
+  const [customerApproved, setCustomerApproved] = useState(false);
+  const [approvedBy, setApprovedBy] = useState("");
+  const [exporting, setExporting] = useState(false);
   const stageRef = useRef(null);
   const dragRef = useRef(null);
 
   const product = PRODUCT_SIZES[productKey];
   const selected = objects.find((object) => object.id === selectedId) || null;
   const canvasAspect = product.width / product.height;
+  const usedColors = COLORS.filter((color) => objects.some((object) => object.visible && object.color === color.value));
+  const activeCutColor = usedColors.some((color) => color.value === cutColor) ? cutColor : usedColors[0]?.value || "";
 
   const canvasStyle = useMemo(() => ({
     aspectRatio: `${product.width} / ${product.height}`,
@@ -64,7 +76,7 @@ export default function DesignStudioClient() {
       width: 45,
       height: 12,
       fontSize: 34,
-      fontFamily: "Arial Black",
+      fontFamily: DEFAULT_FONT,
       color: "#ffffff",
       rotation: 0,
       visible: true,
@@ -148,7 +160,7 @@ export default function DesignStudioClient() {
       return;
     }
     const draft = JSON.parse(raw);
-    setObjects(draft.objects || initialObjects);
+    setObjects((draft.objects || initialObjects).map((object) => object.type === "text" ? { ...object, fontFamily: normalizeFont(object.fontFamily) } : object));
     setProductKey(draft.productKey || "18x24");
     setMirrored(Boolean(draft.mirrored));
     setStatus("Draft loaded");
@@ -183,6 +195,54 @@ export default function DesignStudioClient() {
     anchor.click();
     URL.revokeObjectURL(url);
     setStatus("SVG exported");
+  }
+
+  async function exportProductionJob(destination) {
+    if (!activeCutColor) {
+      setStatus("Nothing visible to cut");
+      return;
+    }
+    if (customerApproved && !approvedBy.trim()) {
+      setStatus("Enter who approved the artwork");
+      return;
+    }
+    setExporting(true);
+    try {
+      const colorName = COLORS.find((color) => color.value === activeCutColor)?.name || activeCutColor;
+      const textFonts = objects.filter((object) => object.visible && object.type === "text" && object.color === activeCutColor).map((object) => object.fontFamily);
+      const fonts = await loadFonts(textFonts);
+      const job = await buildProductionJob({
+        objects,
+        productKey,
+        product,
+        color: activeCutColor,
+        colorName,
+        fonts,
+        customerName,
+        approvedBy: customerApproved ? approvedBy : "",
+        copies,
+        mirror: mirrored,
+        weedBorder,
+        rollWidthInches: rollWidth,
+      });
+      const json = JSON.stringify(job, null, 2);
+      if (destination === "cutter") {
+        localStorage.setItem(VIRTUAL_CUTTER_HANDOFF_KEY, json);
+        window.location.href = "/production/virtual-cutter";
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${job.jobId}.production-job.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setStatus(`${job.jobId} exported (${job.approval.status === "approved" ? "approved" : "awaiting approval"})`);
+    } catch (error) {
+      setStatus(`Export failed: ${error.message}`);
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -267,7 +327,7 @@ export default function DesignStudioClient() {
             {selected ? <div className="propertyForm">
               {selected.type === "text" && <>
                 <label className="fieldLabel">Text<input value={selected.text} onChange={(event) => updateObject(selected.id, { text: event.target.value, name: event.target.value || "Text" })} /></label>
-                <label className="fieldLabel">Font<select value={selected.fontFamily} onChange={(event) => updateObject(selected.id, { fontFamily: event.target.value })}><option>Arial Black</option><option>Arial</option><option>Impact</option><option>Georgia</option></select></label>
+                <label className="fieldLabel">Font<select value={selected.fontFamily} onChange={(event) => updateObject(selected.id, { fontFamily: event.target.value })}>{Object.entries(FONTS).map(([name, info]) => <option key={name} value={name}>{name} (like {info.similarTo})</option>)}</select></label>
                 <label className="fieldLabel">Font size<input min="8" max="180" type="number" value={selected.fontSize} onChange={(event) => updateObject(selected.id, { fontSize: Number(event.target.value) })} /></label>
               </>}
               <div className="twoFieldGrid">
@@ -296,6 +356,26 @@ export default function DesignStudioClient() {
             </div>
           </section>
 
+          <section className="productionExport">
+            <div className="panelHeading small"><div><p className="eyebrow">Vinyl cutting</p><h2>Production export</h2></div></div>
+            {usedColors.length ? <div className="propertyForm">
+              <label className="fieldLabel">Vinyl color to cut<select value={activeCutColor} onChange={(event) => setCutColor(event.target.value)}>{usedColors.map((color) => <option key={color.value} value={color.value}>{color.name}</option>)}</select></label>
+              <div className="twoFieldGrid">
+                <label className="fieldLabel">Copies<input min="1" max="100" type="number" value={copies} onChange={(event) => setCopies(clamp(Number(event.target.value) || 1, 1, 100))} /></label>
+                <label className="fieldLabel">Roll width<select value={rollWidth} onChange={(event) => setRollWidth(Number(event.target.value))}><option value="12">12 in</option><option value="15">15 in</option><option value="24">24 in</option></select></label>
+              </div>
+              <label className="checkField"><input checked={weedBorder} onChange={(event) => setWeedBorder(event.target.checked)} type="checkbox" /> Weed border (¼ in)</label>
+              <label className="fieldLabel">Customer<input placeholder="Customer or business name" value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
+              <label className="checkField"><input checked={customerApproved} onChange={(event) => setCustomerApproved(event.target.checked)} type="checkbox" /> Customer approved this artwork</label>
+              {customerApproved && <label className="fieldLabel">Approved by<input placeholder="Name of the person who approved" value={approvedBy} onChange={(event) => setApprovedBy(event.target.value)} /></label>}
+              <p className="formNote">Text is converted to outlines. Each job cuts one vinyl color. {mirrored ? "Mirror is on, so the cut will be mirrored. " : ""}Unapproved jobs can be previewed but the engine will not run them.</p>
+              <div className="exportButtons">
+                <button className="button secondary" disabled={exporting} onClick={() => exportProductionJob("download")} type="button">Download job</button>
+                <button className="button primary" disabled={exporting} onClick={() => exportProductionJob("cutter")} type="button">Send to Virtual Cutter</button>
+              </div>
+            </div> : <p className="formNote">Make at least one object visible to export a cut job.</p>}
+          </section>
+
           <section className="productionCheck">
             <p className="eyebrow">Phase 1 checklist</p>
             <ul>
@@ -305,6 +385,7 @@ export default function DesignStudioClient() {
               <li><span>✓</span> Mirror artwork</li>
               <li><span>✓</span> Save draft locally</li>
               <li><span>✓</span> Export SVG</li>
+              <li><span>✓</span> Export production job</li>
             </ul>
           </section>
         </aside>
