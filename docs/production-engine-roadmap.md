@@ -133,7 +133,7 @@ This proves queue execution, cancellation, logging, and adapter boundaries witho
 
 ### Milestone 6 — Roland communication investigation
 
-Status: **next up. Needs Marc at the GS-24 with a Linux machine or Raspberry Pi.**
+Status: **next up. Needs Marc at the GS-24 with the Raspberry Pi.** Steps and the read-only probe script (`engine/tools/pi-probe.sh`) are in [`raspberry-pi-plotter.md`](raspberry-pi-plotter.md).
 
 Test the actual GS-24 from Linux and document:
 

@@ -13,7 +13,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 **Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Marc ran the schema SQL in that project on 2026-12-10 (reported by Marc; Claude still cannot reach the project to verify). Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
 
-**Built and waiting to be tried:** login, Customers and the new **Quotes** pages (quotes are on the branch, not yet merged; see item 1e). **Current focus:** item 1c (Supabase URL settings), then item 1d: sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
+**Built and waiting to be tried:** login, Customers, **Quotes** and the **new Design Studio canvas** (Quotes and the Design Studio are on the branch, not yet merged; see item 1e). **Current focus:** item 1c (Supabase URL settings), then items 1d and 1e on the live site. **In parallel, for the cutter:** item 4 (put the engine on the Raspberry Pi and run the GS-24 probe). Plans: [`design-studio-plan.md`](design-studio-plan.md) (sign-design system, phases D1–D6) and [`raspberry-pi-plotter.md`](raspberry-pi-plotter.md) (Pi to GS-24).
 
 **Waiting on Marc** (most urgent first):
 
@@ -23,25 +23,26 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | 1b | ~~Supabase values in Vercel~~ (done 2026-12-10, Production only; tick Preview too if branch previews should log in) | — | — | — |
 | 1c | In Supabase → Authentication → URL Configuration, set **Site URL** to the live SignForge address and add `https://<live address>/auth/confirm` to **Redirect URLs**. | Supabase dashboard | 3 min | Sign-up confirmation emails link back to SignForge |
 | 1d | After the production deploy of 2026-12-10 finishes: go to `/login`, create an account, confirm the email, create the shop and add a test customer. Report any error to Claude. | Phone or computer | 10 min | Confirms login and live data work end to end |
-| 1e | Merge branch `claude/plan-progress-review-r4t5lx` into `main` (Quotes page), then on the live site: open a quote, click **Load starter catalog**, add lines, accept the quote. Report any error to Claude. | GitHub + live site | 15 min | Confirms quotes → orders work end to end |
+| 1e | Say "merge" to Claude (Quotes page and new Design Studio), then on the live site: open a quote, click **Load starter catalog**, add lines, accept the quote. Also try the Design Studio: drag, resize, rotate, undo. Report any error to Claude. | Claude chat + live site | 20 min | Confirms quotes → orders work end to end, and the new editor |
 | 2 | Open the live site (merged to `main` on 2026-12-10, so Vercel should have deployed it). Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
 | 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
-| 4 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
+| 4 | **Raspberry Pi at the GS-24**, following [`raspberry-pi-plotter.md`](raspberry-pi-plotter.md): (a) Step 1, install Rust and build the engine on the Pi, run the fake-plotter demo (30 min, cutter not needed); (b) Step 2, plug in the GS-24, run `bash engine/tools/pi-probe.sh` and paste the file it writes to Claude (15 min, sends nothing to the cutter). | Shop, Pi next to the cutter | 45 min | Claude writes the Roland adapter (Milestone 7), then the first test cut |
+| 4b | After the adapter is written: an hour at the GS-24 with scrap vinyl for the first test cut (small square and triangle) | Shop, at the cutter | ~1 hr | First real cut |
 
 ## Snapshot
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Web app shell (Next.js App Router) | 🟡 | Builds cleanly (8 static routes), and the navigation renders. Dependencies are pinned with a lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
+| Web app shell (Next.js App Router) | 🟡 | Builds cleanly, and the navigation renders. Dependencies are pinned with a lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
 | Database schema (Supabase) | ✅ | MVP 1 migration and seed applied by Marc to project `ebtfpimmkbcqjeyjjygj` via the SQL Editor on 2026-12-10 (not verified by Claude). Tested locally in PGlite. |
 | Login (Supabase Auth) | 🟡 | Email/password sign-in and sign-up, email confirmation route, sign-out, header account menu, session-refresh proxy. Tested in the browser against an unreachable Supabase address only; **not yet tested against the real project**. |
-| Design Studio | 🟡 | Editor plus **production-job export**: text converted to outlines, one vinyl color per job, SHA-256, approval recorded, sends straight to the Virtual Cutter. Uses 4 open-license fonts. |
+| Design Studio | 🟡 | **Phase D1 done** (see [`design-studio-plan.md`](design-studio-plan.md)): real-size SVG canvas with inch rulers, grid, snap and center guides, resize and rotate handles, inches in the properties, align, arrange, lock, undo/redo, keyboard shortcuts, 11 vinyl colors, sign blank colors, vinyl-by-color sizes, autosave. Plus **production-job export** (text outlined, one vinyl color per job, SHA-256, approval, hand-off to the Virtual Cutter). Next: D2 pen tool, node editing, weld. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
 | Production contract v0.1 | ✅ | JSON Schema, sample job, and schema tests (valid jobs pass, broken ones are rejected). |
 | Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
-| Roland GS-24 | ⬜ | Not investigated on hardware yet (Waiting on Marc #4). |
-| Tests | ✅ | `npm test`: 42 web tests (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
+| Roland GS-24 | ⬜ | Plan written for the Raspberry Pi ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)). Read-only probe script ready: `engine/tools/pi-probe.sh`. Waiting on Marc #4. |
+| Tests | ✅ | `npm test`: 54 web tests (including Design Studio geometry, snapping, undo) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
 ## Web application: `apps/web`
@@ -99,7 +100,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 | 3. Linux CLI | ✅ | All planned commands plus `approve`, `run`, `pause`, `resume`, `cancel`. |
 | 4. Local queue (SQLite) | ✅ | Allowed transitions enforced; re-import refused once approved. |
 | 5. Fake plotter adapter | ✅ | Command logs with pause, resume and cancel. |
-| 6. Roland communication investigation | ⬜ | Needs Marc at the GS-24 (Waiting on Marc #4) |
+| 6. Roland communication investigation | 🟡 | Probe script ready (`engine/tools/pi-probe.sh`, read-only). Needs Marc to run it on the Pi with the GS-24 connected (Waiting on Marc #4) |
 | 7. Roland GS-24 adapter | ⬜ | After 6 |
 | 8. Local web dashboard | ⬜ | |
 | 9. Cloud connection | ⬜ | Needs the Supabase project; `production_jobs` table is ready for it |
@@ -117,12 +118,14 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 1. ~~Apply the schema~~ (Marc, 2026-12-10). Still to do: Supabase security advisors (needs Claude access, Waiting on Marc #1).
 2. ~~Login and create-your-shop~~ (built 2026-12-10; verify on the live site once Supabase is set up).
 3. ~~Quotes page on live data~~ (built 2026-12-10). Still to do: customer edit/delete, product catalog page, printable/emailable quote for customers.
-4. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
-5. **Production board:** Kanban of `production_jobs`; create jobs from approved proofs.
-6. Roland GS-24 investigation (Milestone 6) when Marc has time at the cutter.
+4. **Design Studio D2:** pen tool, node editing, weld, contour/outline ([`design-studio-plan.md`](design-studio-plan.md)).
+5. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
+6. **Production board:** Kanban of `production_jobs`; create jobs from approved proofs.
+7. Roland GS-24 adapter on the Raspberry Pi, as soon as the probe results come back ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)).
 
 ## Build log
 
+- **2026-12-10: Design Studio D1 and two plans.** The canvas is now real-size SVG with inch rulers, grid, snap, center guides, resize and rotate handles, inch fields, align, arrange, lock, undo/redo (100 steps), keyboard shortcuts, more vinyl colors, sign blank colors, vinyl-by-color sizes and autosave. 12 new tests; browser-tested (drag, resize, undo, nudge, align, rotate, reload restore, hand-off to the Virtual Cutter with checksum verified, no console errors). New plans: `design-studio-plan.md` (phases D1–D6) and `raspberry-pi-plotter.md`, plus the read-only GS-24 probe script `engine/tools/pi-probe.sh`.
 - **2026-12-10: Quotes on live data.** Quotes list and builder, starter catalog, accept-to-order with deposit. 11 new tests. Browser-tested without Supabase (sample data, login redirects, 404 for bad IDs); the live builder has not been tried against the real project yet.
 - **2026-12-10: login merged to `main`.** Supabase values set in Vercel (Production). Tests (31 web, 22 engine) and build passed before the merge.
 - **2026-12-10: schema applied.** Marc ran the migration and seed in the SQL Editor of `ebtfpimmkbcqjeyjjygj`.

@@ -14,3 +14,4 @@ coverage/
 
 # Rust
 engine/target/
+gs24-probe-*.txt
