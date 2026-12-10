@@ -338,3 +338,9 @@ a.pipelineItem:hover { border-color: rgba(245, 158, 11, .45); color: var(--text)
 .agentStatus.ready { background: rgba(110, 231, 183, .15); color: #6ee7b7; }
 .agentStatus.planned { background: var(--surface-strong); color: #9aa4b2; }
 @media (max-width: 900px) { .agentWork { grid-template-columns: 1fr; } }
+
+/* Quote lines: edit in place */
+.lineInput { width: 6.5rem; padding: .4rem .5rem; }
+.lineActions { display: flex; gap: .8rem; align-items: center; white-space: nowrap; }
+.dataTable tr.needsPrice td:first-child small { color: #f7bd54; }
+.priceNeeded { margin: 0 0 1rem; }

@@ -75,6 +75,25 @@ export async function deleteQuoteLine(quoteId, lineId) {
   return { ok: true };
 }
 
+/** Changes a line's quantity and unit price. Setting a price clears the agent's PRICE NEEDED tag. */
+export async function updateQuoteLine(quoteId, lineId, _previous, formData) {
+  if (!isUuid(quoteId) || !isUuid(lineId)) return { error: "Unknown line." };
+  const quantity = Number(formData.get("quantity"));
+  const unitPrice = Number(String(formData.get("unit_price") ?? "").replace(/[$,\s]/g, ""));
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) return { error: "Quantity must be a whole number from 1 to 100,000." };
+  if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1000000) return { error: "Unit price must be between $0 and $1,000,000." };
+  const shop = await shopForAction();
+  if (shop.error) return shop;
+  const { data: line, error: readError } = await shop.supabase.from("quote_lines").select("details").eq("id", lineId).eq("quote_id", quoteId).maybeSingle();
+  if (readError || !line) return { error: "Line not found." };
+  const patch = { quantity, unit_price: Math.round(unitPrice * 100) / 100 };
+  if (unitPrice > 0 && line.details?.startsWith("PRICE NEEDED")) patch.details = line.details.replace(/^PRICE NEEDED:?\s*/, "") || null;
+  const { error } = await shop.supabase.from("quote_lines").update(patch).eq("id", lineId).eq("quote_id", quoteId);
+  if (error) return { error: `Could not save: ${error.message}` };
+  refresh(quoteId);
+  return { ok: true, savedKey: Date.now() };
+}
+
 export async function setQuoteStatus(quoteId, status) {
   if (!isUuid(quoteId)) return { error: "Unknown quote." };
   const shop = await shopForAction();

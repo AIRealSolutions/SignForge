@@ -31,12 +31,12 @@ const MOCK = process.env.MOCK_URL || 'http://127.0.0.1:4599';
   // Too-short brief is refused by the server with the form intact
   await page.locator('textarea[name="brief"]').fill('sign');
   await page.locator('textarea[name="brief"]').evaluate((el) => el.removeAttribute('required'));
-  await page.getByRole('button', { name: 'Make a draft' }).click();
+  await page.locator('#design').getByRole('button', { name: 'Make a draft' }).click();
   await page.waitForSelector('.agentPanel .formError');
   step('shortBrief', await page.locator('.agentPanel .formError').innerText());
-  await page.getByRole('button', { name: 'Example 1' }).click();
+  await page.locator('#design').getByRole('button', { name: 'Example 1' }).click();
   step('briefFilled', (await page.locator('textarea[name="brief"]').inputValue()).slice(0, 30));
-  await page.getByRole('button', { name: 'Make a draft' }).click();
+  await page.locator('#design').getByRole('button', { name: 'Make a draft' }).click();
   await page.waitForSelector('.agentResult', { timeout: 30000 });
   step('resultName', await page.locator('.agentResult h3').innerText());
   step('questions', await page.locator('.agentQuestions p').innerText());

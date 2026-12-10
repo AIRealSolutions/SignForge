@@ -1,10 +1,11 @@
 import { AGENT_TEAM } from "../../lib/agentTeam";
 import { getShopContext } from "../../lib/supabase/server";
 import DesignAgentForm from "./DesignAgentForm";
+import SalesAgentForm from "./SalesAgentForm";
 
 export const metadata = { title: "Team · SignForge" };
 export const dynamic = "force-dynamic";
-// The design agent works for up to about four minutes.
+// An agent works for up to about four minutes.
 export const maxDuration = 300;
 
 const OPEN_ORDER_STATUSES = ["awaiting_artwork", "awaiting_proof", "approved"];
@@ -39,8 +40,8 @@ export default async function AgentsPage() {
         </div>
       </section>
 
-      {!shop && <p className="demoBanner">Sample mode: Supabase is not connected, so the design agent cannot save drafts here.</p>}
-      {shop && keyMissing && <p className="demoBanner">The design agent is ready but switched off: add ANTHROPIC_API_KEY in Vercel (Settings → Environment Variables), then redeploy.</p>}
+      {!shop && <p className="demoBanner">Sample mode: Supabase is not connected, so the agents cannot save drafts here.</p>}
+      {shop && keyMissing && <p className="demoBanner">The AI team is ready but switched off: add ANTHROPIC_API_KEY in Vercel (Settings → Environment Variables), then redeploy.</p>}
 
       <section className="panel agentPanel" id="design">
         <div className="panelHeading">
@@ -50,6 +51,16 @@ export default async function AgentsPage() {
           </div>
         </div>
         <DesignAgentForm customers={choices.customers} enabled={Boolean(shop) && !keyMissing} keyMissing={Boolean(shop) && keyMissing} orders={choices.orders} />
+      </section>
+
+      <section className="panel agentPanel" id="sales">
+        <div className="panelHeading">
+          <div>
+            <p className="eyebrow">Sales · Estimator</p>
+            <h2>Turn a request into a draft quote</h2>
+          </div>
+        </div>
+        <SalesAgentForm customers={choices.customers} enabled={Boolean(shop) && !keyMissing} />
       </section>
 
       <section className="agentTeam" aria-label="Departments">

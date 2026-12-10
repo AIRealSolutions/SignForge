@@ -14,8 +14,8 @@ export const AGENT_TEAM = [
     key: "sales",
     name: "Sales",
     role: "Estimator",
-    status: "planned",
-    does: "Turns a customer's request (email or call notes) into a draft quote from your products and prices, and flags anything it could not price.",
+    status: "ready",
+    does: "Turns a customer's email or your call notes into a draft quote from your products and prices. Adds setup fees once, marks anything not in your catalog PRICE NEEDED, and lists what to check with the customer.",
     never: "Never sends a quote or changes prices.",
   },
   {
@@ -49,4 +49,10 @@ export const BRIEF_EXAMPLES = [
   "Open house yard sign for this Sunday 1–4 PM. Headline OPEN HOUSE, arrow pointing right, agent phone 910-555-0142.",
   "For sale sign for a HUD home: FOR SALE, HUD HOME, call 910-555-0142. Bold and simple, readable from the road.",
   "Grand opening banner-style sign for a coffee shop called Harbor Grounds: GRAND OPENING, Saturday 8 AM, free coffee.",
+];
+
+/** Starting customer requests for the sales agent. */
+export const REQUEST_EXAMPLES = [
+  "Hi! New listing going up Monday. I need 10 Just Listed yard signs (18x24) with stakes, plus 2 name riders with my name. Can I have them by Friday?",
+  "Phone call: wants lettering on both doors of a white F-150, company name and phone, and 2 magnets for the tailgate. Also asked about a 4x8 sign for a job site.",
 ];

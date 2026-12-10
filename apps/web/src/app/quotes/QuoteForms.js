@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { formatMoney, MANUAL_TRANSITIONS, QUOTE_STATUSES } from "../../lib/quotes";
-import { acceptQuote, addQuoteLine, createQuote, deleteQuoteLine, loadStarterCatalog, setQuoteStatus } from "./actions";
+import { acceptQuote, addQuoteLine, createQuote, deleteQuoteLine, loadStarterCatalog, setQuoteStatus, updateQuoteLine } from "./actions";
 
 function Feedback({ state }) {
   if (state?.error) return <p className="formError" role="alert">{state.error}</p>;
@@ -126,6 +126,50 @@ export function DeleteLineButton({ quoteId, lineId, label }) {
       </button>
       {error && <small className="formError">{error}</small>}
     </>
+  );
+}
+
+/** One quote line. While the quote can change, Edit opens quantity and price in place. */
+export function QuoteLineRow({ quoteId, line, editable }) {
+  const needsPrice = Boolean(line.details?.startsWith("PRICE NEEDED"));
+  const [editing, setEditing] = useState(false);
+  const [quantity, setQuantity] = useState(String(line.quantity));
+  const [price, setPrice] = useState(String(line.unit_price));
+  const [state, action, pending] = useActionState(updateQuoteLine.bind(null, quoteId, line.id), null);
+  useEffect(() => { if (state?.savedKey) setEditing(false); }, [state?.savedKey]);
+  useEffect(() => { setQuantity(String(line.quantity)); setPrice(String(line.unit_price)); }, [line.quantity, line.unit_price]);
+  const formId = `line-${line.id}`;
+
+  return (
+    <tr className={needsPrice ? "needsPrice" : undefined}>
+      <td>
+        <strong>{line.description}</strong>
+        {line.details && <small>{line.details}</small>}
+        {editing && <form action={action} id={formId} />}
+        {state?.error && <small className="formError">{state.error}</small>}
+      </td>
+      <td>{editing ? <input aria-label="Quantity" className="lineInput" form={formId} inputMode="numeric" name="quantity" onChange={(event) => setQuantity(event.target.value)} value={quantity} /> : line.quantity}</td>
+      <td>{editing ? <input aria-label="Unit price" className="lineInput" form={formId} inputMode="decimal" name="unit_price" onChange={(event) => setPrice(event.target.value)} value={price} /> : formatMoney(line.unit_price)}</td>
+      <td>{formatMoney(line.line_total)}</td>
+      {editable && (
+        <td>
+          <div className="lineActions">
+          {/* Distinct keys: reusing the Edit button as Save would submit on the same click. */}
+          {editing ? (
+            <>
+              <button className="linkButton" disabled={pending} form={formId} key="save" type="submit">{pending ? "Saving…" : "Save"}</button>
+              <button className="linkButton" key="cancel" onClick={() => setEditing(false)} type="button">Cancel</button>
+            </>
+          ) : (
+            <>
+              <button className="linkButton" key="edit" onClick={() => setEditing(true)} type="button">{needsPrice ? "Set price" : "Edit"}</button>
+              <DeleteLineButton label={line.description} lineId={line.id} quoteId={quoteId} />
+            </>
+          )}
+          </div>
+        </td>
+      )}
+    </tr>
   );
 }
 

@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { formatMoney, formatPercent, isUuid, QUOTE_STATUSES } from "../../../lib/quotes";
 import { getShopContext } from "../../../lib/supabase/server";
-import { AcceptQuoteForm, AddLineForm, DeleteLineButton, LoadCatalogButton, StatusButtons } from "../QuoteForms";
+import { AcceptQuoteForm, AddLineForm, LoadCatalogButton, QuoteLineRow, StatusButtons } from "../QuoteForms";
 
 export const metadata = { title: "Quote · SignForge" };
 
@@ -68,20 +68,13 @@ export default async function QuotePage({ params }) {
       <section className="workspaceGrid">
         <div className="panel widePanel">
           <div className="panelHeader"><div><p className="eyebrow">Line items</p><h2>{lines.length} {lines.length === 1 ? "item" : "items"}</h2></div></div>
+          {editable && lines.some((line) => line.details?.startsWith("PRICE NEEDED")) && <p className="demoBanner priceNeeded">Some lines are marked PRICE NEEDED at $0. Click <strong>Set price</strong> on each before sending the quote.</p>}
           {lines.length ? (
             <div className="tableWrap">
               <table className="dataTable">
                 <thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Total</th>{editable && <th aria-label="Actions" />}</tr></thead>
                 <tbody>
-                  {lines.map((line) => (
-                    <tr key={line.id}>
-                      <td><strong>{line.description}</strong>{line.details && <small>{line.details}</small>}</td>
-                      <td>{line.quantity}</td>
-                      <td>{formatMoney(line.unit_price)}</td>
-                      <td>{formatMoney(line.line_total)}</td>
-                      {editable && <td><DeleteLineButton label={line.description} lineId={line.id} quoteId={quote.id} /></td>}
-                    </tr>
-                  ))}
+                  {lines.map((line) => <QuoteLineRow editable={editable} key={line.id} line={line} quoteId={quote.id} />)}
                 </tbody>
               </table>
             </div>

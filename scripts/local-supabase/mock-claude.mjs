@@ -10,8 +10,23 @@ let id = 0;
 const call = (name, input) => ({ type: "tool_use", id: `toolu_mock_${++id}`, name, input });
 const text = (name, words, font, height, y, color) => call("add_text", { name, text: words, font, letter_height_inches: height, center_x_inches: 12, center_y_inches: y, color });
 
+function salesReply(turn) {
+  if (turn === 1) {
+    return [
+      call("add_catalog_line", { sku: "YS-1824-COR", quantity: 10, details: "Just Listed" }),
+      call("add_catalog_line", { sku: "HW-HSTAKE", quantity: 10, details: "One per sign" }),
+      call("add_catalog_line", { sku: "RD-0624-ALU", quantity: 2, details: "Agent name" }),
+      call("add_catalog_line", { sku: "DEC-CUT-SQFT", quantity: 12, details: "Office window, about 3 x 4 ft" }),
+      call("add_unpriced_line", { description: "4 x 8 ft job site sign", quantity: 1, details: "Asked about one; size and sides to confirm" }),
+    ];
+  }
+  if (turn === 2) return [call("review_quote", {})];
+  return [call("finish", { title: "Just Listed sign package", due_date: "", summary: "Ten Just Listed signs with stakes, two name riders and window lettering. The 4 x 8 sign needs a price.", questions_for_shop: "One- or two-sided signs? Exact date for Friday?" })];
+}
+
 function reply(body) {
   const turn = (body.messages.length + 1) / 2;
+  if (body.tools?.some((tool) => tool.name === "add_catalog_line")) return salesReply(turn);
   if (turn === 1) {
     return [
       { type: "text", text: "Laying out the open house sign." },
@@ -36,7 +51,7 @@ createServer((req, res) => {
       return res.end(JSON.stringify(seen));
     }
     const body = JSON.parse(raw || "{}");
-    seen.push({ beta: req.headers["anthropic-beta"], key: Boolean(req.headers["x-api-key"] || req.headers.authorization), model: body.model, effort: body.output_config?.effort, fallbacks: body.fallbacks, tools: body.tools?.length, strict: body.tools?.every((tool) => tool.strict), messages: body.messages.length, lastUser: body.messages.at(-1) });
+    seen.push({ agent: body.tools?.some((tool) => tool.name === "add_catalog_line") ? "sales" : "design", beta: req.headers["anthropic-beta"], key: Boolean(req.headers["x-api-key"] || req.headers.authorization), model: body.model, effort: body.output_config?.effort, fallbacks: body.fallbacks, tools: body.tools?.length, strict: body.tools?.every((tool) => tool.strict), messages: body.messages.length, lastUser: body.messages.at(-1) });
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: `msg_mock_${seen.length}`, type: "message", role: "assistant", model: body.model, content: reply(body), stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
   });

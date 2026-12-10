@@ -3,11 +3,16 @@
 import Anthropic, { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { draftDocument, runDesignAgent } from "../../lib/designAgent";
+import { shopToday } from "../../lib/dashboard";
 import { PRODUCT_SIZES } from "../../lib/products";
 import { isUuid } from "../../lib/quotes";
+import { quoteLineRows, runSalesAgent } from "../../lib/salesAgent";
 import { createSupabaseServerClient, getCurrentMembership, getCurrentUser } from "../../lib/supabase/server";
 
 const MAX_BRIEF = 2000;
+const MAX_REQUEST = 4000;
+
+const newClient = () => new Anthropic({ maxRetries: 2, timeout: 120_000 });
 
 async function shopForAction() {
   const supabase = await createSupabaseServerClient();
@@ -16,6 +21,7 @@ async function shopForAction() {
   if (!user) return { error: "Your session has expired. Sign in again." };
   const membership = await getCurrentMembership(supabase, user.id);
   if (!membership) return { error: "Create your shop first (Customers page)." };
+  if (!process.env.ANTHROPIC_API_KEY) return { error: "The AI team is not switched on yet: add ANTHROPIC_API_KEY to the site's environment variables in Vercel, then redeploy." };
   return { supabase, organizationId: membership.organization.id, shopName: membership.organization.name };
 }
 
@@ -41,7 +47,6 @@ export async function runDesignAgentAction(_previous, formData) {
 
   const shop = await shopForAction();
   if (shop.error) return shop;
-  if (!process.env.ANTHROPIC_API_KEY) return { error: "The design agent is not switched on yet: add ANTHROPIC_API_KEY to the site's environment variables in Vercel, then redeploy." };
 
   let orderNumber;
   let customerKey = customerId;
@@ -60,7 +65,7 @@ export async function runDesignAgentAction(_previous, formData) {
 
   let outcome;
   try {
-    const client = new Anthropic({ maxRetries: 2, timeout: 120_000 });
+    const client = newClient();
     outcome = await runDesignAgent({
       client,
       brief,
@@ -95,6 +100,72 @@ export async function runDesignAgentAction(_previous, formData) {
     // People see layer names, not the ids the agent works with.
     review: outcome.review.map((issue) => ({ level: issue.level, message: issue.message.replace(/agent-\d+ \(([^)]*)\)/g, "$1") })),
     elements: outcome.draft.objects.length,
+    runKey: Date.now(),
+  };
+}
+
+/** Runs the Sales agent on a customer's request and saves a draft quote. */
+export async function runSalesAgentAction(_previous, formData) {
+  const request = String(formData.get("request") || "").trim();
+  const customerId = String(formData.get("customerId") || "");
+  const taxText = String(formData.get("taxPercent") ?? "").trim();
+  const taxPercent = taxText === "" ? 0 : Number(taxText);
+  if (request.length < 10) return { error: "Paste the customer's email or your call notes (what they want, how many, when)." };
+  if (request.length > MAX_REQUEST) return { error: `Keep the request under ${MAX_REQUEST} characters.` };
+  if (!isUuid(customerId)) return { error: "Choose the customer the quote is for." };
+  if (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent >= 25) return { error: "Tax rate must be between 0 and 25%." };
+
+  const shop = await shopForAction();
+  if (shop.error) return shop;
+
+  const [customerResult, productsResult] = await Promise.all([
+    shop.supabase.from("customers").select("name, tax_exempt").eq("id", customerId).maybeSingle(),
+    shop.supabase.from("products").select("id, sku, name, category, description, width_inches, height_inches, material, base_price, setup_fee, turnaround_days, active").eq("organization_id", shop.organizationId).eq("active", true).order("name").limit(300),
+  ]);
+  if (customerResult.error || !customerResult.data) return { error: "That customer could not be found." };
+  if (productsResult.error) return { error: `Could not load your products: ${productsResult.error.message}` };
+  const customer = customerResult.data;
+  const taxRate = customer.tax_exempt ? 0 : Math.round(taxPercent * 100) / 10000;
+
+  let outcome;
+  try {
+    outcome = await runSalesAgent({ client: newClient(), request, catalog: productsResult.data, customerName: customer.name, shopName: shop.shopName, today: shopToday(), taxRate });
+  } catch (error) {
+    console.error("sales agent failed", error);
+    return { error: apiProblem(error) };
+  }
+  if (!outcome.ok) return { error: outcome.error };
+
+  const questions = outcome.result.questions && !/^none\.?$/i.test(outcome.result.questions) ? `\nQuestions: ${outcome.result.questions}` : "";
+  const { data: quote, error } = await shop.supabase.from("quotes").insert({
+    organization_id: shop.organizationId,
+    customer_id: customerId,
+    title: outcome.result.title,
+    due_date: outcome.result.dueDate,
+    tax_rate: taxRate,
+    notes: `Drafted by the Sales agent. ${outcome.result.summary}${questions}`.slice(0, 4000),
+  }).select("id, number").single();
+  if (error) return { error: `The quote was drafted but could not be saved: ${error.message}` };
+
+  const rows = quoteLineRows(outcome.draft).map((row) => ({ ...row, organization_id: shop.organizationId, quote_id: quote.id }));
+  const lines = await shop.supabase.from("quote_lines").insert(rows);
+  if (lines.error) {
+    await shop.supabase.from("quotes").delete().eq("id", quote.id);
+    return { error: `The quote lines could not be saved: ${lines.error.message}` };
+  }
+
+  revalidatePath("/quotes");
+  revalidatePath("/dashboard");
+  return {
+    quoteId: quote.id,
+    number: quote.number,
+    title: outcome.result.title,
+    summary: outcome.result.summary,
+    questions: outcome.result.questions,
+    lineCount: rows.length,
+    unpriced: outcome.draft.lines.filter((line) => line.needsPrice).length,
+    total: outcome.totals.total / 100,
+    taxExempt: customer.tax_exempt,
     runKey: Date.now(),
   };
 }

@@ -16,6 +16,7 @@ moves money or starts the cutter by itself. Page: `/agents` ("Team" in the menu)
   again before it is used. Bad input goes back to the model as an error to fix.
 - Server-side refusal fallbacks are switched on (`fallbacks: "default"`), so a
   declined request is retried on Anthropic's recommended fallback model.
+- The loop itself is shared by every agent: `apps/web/src/lib/agentLoop.js`.
 - Limits: 12 model turns and about 4 minutes per job (Vercel allows 5).
 - Needs `ANTHROPIC_API_KEY` in Vercel's environment variables (server only;
   never a `NEXT_PUBLIC_` variable). Without it the page explains what to add.
@@ -29,7 +30,7 @@ needs SignForge's own data and rules, so the loop lives in the app.
 | Department | Role | Status | Does | Never |
 | --- | --- | --- | --- | --- |
 | Design | Graphic designer | ✅ Built | Lays out a first draft of a sign from a brief: size, blank, headline, phone, arrows and panels, in the customer's brand colors. Checks spacing, contrast, letter height and the safe area; saves it as a design for review in the Design Studio. | Send a proof; invent phone numbers, addresses or prices |
-| Sales | Estimator | ⬜ Next | Turns a request (email or call notes) into a draft quote from Products and prices; flags what it could not price. | Send a quote; change prices |
+| Sales | Estimator | ✅ Built | Turns a pasted email or call notes into a draft quote from Products and prices. Adds setup fees once; anything not in the catalog goes on at $0 marked PRICE NEEDED; lists what to check with the customer. | Send a quote; set or change a price |
 | Customer service | Front desk | ⬜ | Drafts replies and follow-ups (proofs waiting, quotes with no answer, ready for pickup). | Send without a person's OK |
 | Production | Shop floor planner | ⬜ | Orders the cut queue by due date and material; groups jobs by vinyl color; warns about late orders. | Start the cutter |
 | Bookkeeping | Office manager | ⬜ | Lists balances and deposits due; drafts payment reminders. | Take or refund money |
@@ -53,10 +54,22 @@ needs SignForge's own data and rules, so the loop lives in the app.
   questions for the shop, and the remaining warnings.
 - Not yet: several layout options per brief, logos, the customer's own fonts.
 
+## Sales agent details
+
+- Input: the customer (required), the request text (up to 4,000 characters)
+  and the sales tax % (default 7; tax-exempt customers get 0).
+- The agent sees the shop's active products (SKU, size, material, price,
+  setup fee, turnaround) and today's date.
+- Tools: `add_catalog_line` (by SKU), `add_unpriced_line`, `change_quantity`,
+  `remove_line`, `review_quote`, `finish` (title, due date only if the request
+  gives one, summary, questions).
+- Output: a draft quote with the agent's summary and questions in its notes.
+  On the quote page, **Set price** fills in PRICE NEEDED lines.
+
 ## Testing without an API key
 
 `apps/web/test/designAgent.test.mjs` plays scripted Claude replies through the
 real loop. For a browser test, `scripts/local-supabase/mock-claude.mjs` stands
 in for the API (`ANTHROPIC_BASE_URL=http://127.0.0.1:4599`), and
 `scripts/local-supabase/agents.e2e.cjs` signs up, asks for a draft and opens it
-in the Design Studio.
+in the Design Studio; `sales-agent.e2e.cjs` drafts a quote and sets a price.

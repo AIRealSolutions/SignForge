@@ -9,10 +9,9 @@ import { FONTS, DEFAULT_FONT } from "./fonts.js";
 import { FONT_METRICS } from "./fontMetrics.js";
 import { PRODUCT_SIZES, PRODUCT_KEYS } from "./products.js";
 import { SUBSTRATES, VINYL_COLORS, UNITS_PER_INCH } from "./studio.js";
+import { MAX_TURNS, TIME_BUDGET_MS, runToolLoop, strictTool } from "./agentLoop.js";
 
-export const AGENT_MODEL = "claude-opus-5-5";
-export const MAX_TURNS = 12;
-export const TIME_BUDGET_MS = 240_000;
+export { AGENT_MODEL } from "./agentLoop.js";
 export const MAX_OBJECTS = 20;
 export const SAFE_MARGIN = 0.05; // Same 5% safe area the Design Studio draws.
 const MIN_LETTER_INCHES = 0.5;
@@ -171,12 +170,7 @@ export function describeDraft(draft) {
 
 const number = (description) => ({ type: "number", description });
 const str = (description) => ({ type: "string", description });
-const tool = (name, description, properties) => ({
-  name,
-  description,
-  strict: true,
-  input_schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false },
-});
+const tool = strictTool;
 
 /** Tools the Design agent can call. Positions are inches from the sign's top-left corner. */
 export const DESIGN_TOOLS = [
@@ -385,47 +379,19 @@ export function designBriefMessage({ brief, productKey, customerName, brandColor
 export async function runDesignAgent({ client, brief, productKey = "18x24", customerName, brandColors = [], orderNumber, shopName, effort = "medium", maxTurns = MAX_TURNS, timeBudgetMs = TIME_BUDGET_MS, now = Date.now }) {
   const draft = createDraft(PRODUCT_SIZES[productKey] ? productKey : "18x24");
   const context = { brief, brandColors };
-  const started = now();
-  const messages = [{ role: "user", content: designBriefMessage({ brief, productKey: draft.productKey, customerName, brandColors, orderNumber, shopName }) }];
-  let nudged = false;
-
-  for (let turn = 1; turn <= maxTurns; turn += 1) {
-    if (now() - started > timeBudgetMs) return finishEarly(draft, turn - 1, "Ran out of time.");
-    const response = await client.beta.messages.create({
-      model: AGENT_MODEL,
-      max_tokens: 16000,
-      system: designSystemPrompt(),
-      tools: DESIGN_TOOLS,
-      messages,
-      output_config: { effort },
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-    });
-
-    if (response.stop_reason === "refusal") return { ok: false, error: "The design agent declined this brief. Try rewording it.", draft };
-    if (response.stop_reason === "max_tokens") return finishEarly(draft, turn, "The agent's reply was cut off.");
-
-    const calls = response.content.filter((block) => block.type === "tool_use");
-    messages.push({ role: "assistant", content: response.content });
-
-    if (!calls.length) {
-      if (draft.objects.length || nudged) return finishEarly(draft, turn, "The agent stopped without calling finish.");
-      nudged = true;
-      messages.push({ role: "user", content: "Please build the sign with the tools now, then call finish." });
-      continue;
-    }
-
-    const results = [];
-    let done = false;
-    for (const call of calls) {
-      const outcome = runTool(draft, call.name, call.input || {}, context);
-      results.push({ type: "tool_result", tool_use_id: call.id, content: outcome.content, ...(outcome.isError ? { is_error: true } : {}) });
-      if (outcome.done) done = true;
-    }
-    if (done) return { ok: true, draft, result: draft.result, review: checkLayout(draft), turns: turn };
-    messages.push({ role: "user", content: results });
-  }
-  return finishEarly(draft, maxTurns, "Used every turn it was allowed.");
+  const loop = await runToolLoop({
+    client,
+    system: designSystemPrompt(),
+    tools: DESIGN_TOOLS,
+    firstMessage: designBriefMessage({ brief, productKey: draft.productKey, customerName, brandColors, orderNumber, shopName }),
+    runTool: (name, input) => runTool(draft, name, input, context),
+    hasWork: () => draft.objects.length > 0,
+    nudge: "Please build the sign with the tools now, then call finish.",
+    effort, maxTurns, timeBudgetMs, now,
+  });
+  if (loop.status === "refused") return { ok: false, error: "The design agent declined this brief. Try rewording it.", draft };
+  if (loop.status === "done") return { ok: true, draft, result: draft.result, review: checkLayout(draft), turns: loop.turns };
+  return finishEarly(draft, loop.turns, loop.reason);
 }
 
 function finishEarly(draft, turns, reason) {
