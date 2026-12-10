@@ -2,6 +2,7 @@ import { AGENT_TEAM } from "../../lib/agentTeam";
 import { getShopContext } from "../../lib/supabase/server";
 import DesignAgentForm from "./DesignAgentForm";
 import SalesAgentForm from "./SalesAgentForm";
+import ServiceAgentForm from "./ServiceAgentForm";
 
 export const metadata = { title: "Team · SignForge" };
 export const dynamic = "force-dynamic";
@@ -61,6 +62,16 @@ export default async function AgentsPage() {
           </div>
         </div>
         <SalesAgentForm customers={choices.customers} enabled={Boolean(shop) && !keyMissing} />
+      </section>
+
+      <section className="panel agentPanel" id="service">
+        <div className="panelHeading">
+          <div>
+            <p className="eyebrow">Customer service · Front desk</p>
+            <h2>Draft follow-ups and replies</h2>
+          </div>
+        </div>
+        <ServiceAgentForm customers={choices.customers} enabled={Boolean(shop) && !keyMissing} />
       </section>
 
       <section className="agentTeam" aria-label="Departments">

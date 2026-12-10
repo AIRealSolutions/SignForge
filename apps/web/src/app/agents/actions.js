@@ -1,12 +1,14 @@
 "use server";
 
 import Anthropic, { APIConnectionError, APIError } from "@anthropic-ai/sdk";
+import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { draftDocument, runDesignAgent } from "../../lib/designAgent";
 import { shopToday } from "../../lib/dashboard";
 import { PRODUCT_SIZES } from "../../lib/products";
 import { isUuid } from "../../lib/quotes";
 import { quoteLineRows, runSalesAgent } from "../../lib/salesAgent";
+import { followUpItems, replyItem, runServiceAgent } from "../../lib/serviceAgent";
 import { createSupabaseServerClient, getCurrentMembership, getCurrentUser } from "../../lib/supabase/server";
 
 const MAX_BRIEF = 2000;
@@ -168,4 +170,75 @@ export async function runSalesAgentAction(_previous, formData) {
     taxExempt: customer.tax_exempt,
     runKey: Date.now(),
   };
+}
+
+async function siteOrigin() {
+  const list = await headers();
+  const origin = list.get("origin");
+  if (origin) return origin;
+  const host = list.get("x-forwarded-host") || list.get("host");
+  return host ? `https://${host}` : "";
+}
+
+const OPEN_ORDER_STATUSES = ["awaiting_artwork", "awaiting_proof", "approved", "in_production", "ready"];
+const CUSTOMER_FIELDS = "id, name, contact_name, email, phone";
+
+/** Loads quotes, orders, proofs and totals, for the whole shop or one customer. */
+async function loadWork(shop, customerId) {
+  const scope = (query) => (customerId ? query.eq("customer_id", customerId) : query);
+  const [quotes, orders] = await Promise.all([
+    scope(shop.supabase.from("quotes").select("id, number, title, status, customer_id, sent_at, created_at, due_date").eq("organization_id", shop.organizationId).in("status", customerId ? ["draft", "sent"] : ["sent"])).limit(200),
+    scope(shop.supabase.from("orders").select("id, number, status, customer_id, total, amount_paid, due_date, created_at").eq("organization_id", shop.organizationId).in("status", OPEN_ORDER_STATUSES)).limit(300),
+  ]);
+  if (quotes.error || orders.error) throw new Error((quotes.error || orders.error).message);
+  const [totals, proofs] = await Promise.all([
+    quotes.data.length ? shop.supabase.from("quote_totals").select("quote_id, total").in("quote_id", quotes.data.map((quote) => quote.id)) : { data: [] },
+    orders.data.length ? shop.supabase.from("proofs").select("order_id, status, created_at, share_token").in("order_id", orders.data.map((order) => order.id)) : { data: [] },
+  ]);
+  if (totals.error || proofs.error) throw new Error((totals.error || proofs.error).message);
+  return { quotes: quotes.data, orders: orders.data, proofs: proofs.data, quoteTotals: Object.fromEntries(totals.data.map((row) => [row.quote_id, Number(row.total)])) };
+}
+
+/** Runs the Customer service agent: today's follow-ups, or a reply to one customer. Nothing is sent. */
+export async function runServiceAgentAction(_previous, formData) {
+  const mode = formData.get("mode") === "reply" ? "reply" : "followups";
+  const customerId = String(formData.get("customerId") || "");
+  const message = String(formData.get("message") || "").trim();
+  if (mode === "reply") {
+    if (!isUuid(customerId)) return { error: "Choose the customer you are replying to." };
+    if (message.length < 5) return { error: "Paste the customer's message." };
+    if (message.length > 4000) return { error: "Keep the message under 4,000 characters." };
+  }
+  const shop = await shopForAction();
+  if (shop.error) return shop;
+  const origin = await siteOrigin();
+
+  let items;
+  try {
+    if (mode === "reply") {
+      const { data: customer, error } = await shop.supabase.from("customers").select(CUSTOMER_FIELDS).eq("id", customerId).maybeSingle();
+      if (error || !customer) return { error: "That customer could not be found." };
+      items = [replyItem({ customer, message, origin, ...(await loadWork(shop, customerId)) })];
+    } else {
+      const work = await loadWork(shop, null);
+      const ids = [...new Set([...work.quotes, ...work.orders].map((row) => row.customer_id))];
+      const { data: rows, error } = ids.length ? await shop.supabase.from("customers").select(CUSTOMER_FIELDS).in("id", ids) : { data: [] };
+      if (error) return { error: `Could not load customers: ${error.message}` };
+      items = followUpItems({ ...work, customers: Object.fromEntries(rows.map((row) => [row.id, row])), origin });
+      if (!items.length) return { message: "Nothing to follow up on right now: no proofs waiting 3+ days, no quotes sent 7+ days ago without an answer, no orders ready for pickup.", runKey: Date.now() };
+    }
+  } catch (error) {
+    console.error("service agent: loading failed", error);
+    return { error: "Could not load the shop's quotes and orders." };
+  }
+
+  let outcome;
+  try {
+    outcome = await runServiceAgent({ client: newClient(), items, shopName: shop.shopName, today: shopToday() });
+  } catch (error) {
+    console.error("service agent failed", error);
+    return { error: apiProblem(error) };
+  }
+  if (!outcome.ok) return { error: outcome.error };
+  return { mode, messages: outcome.messages, skipped: outcome.skipped, summary: outcome.summary, runKey: Date.now() };
 }

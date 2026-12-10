@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 
 const port = Number(process.argv[2] || 4599);
 const seen = [];
+const seenFull = [];
 let id = 0;
 const call = (name, input) => ({ type: "tool_use", id: `toolu_mock_${++id}`, name, input });
 const text = (name, words, font, height, y, color) => call("add_text", { name, text: words, font, letter_height_inches: height, center_x_inches: 12, center_y_inches: y, color });
@@ -24,8 +25,36 @@ function salesReply(turn) {
   return [call("finish", { title: "Just Listed sign package", due_date: "", summary: "Ten Just Listed signs with stakes, two name riders and window lettering. The 4 x 8 sign needs a price.", questions_for_shop: "One- or two-sided signs? Exact date for Friday?" })];
 }
 
+// Customer service: reads item ids and facts from the request, drafts each one.
+// The first proof draft leaves out the link on purpose, to check the refusal.
+function serviceReply(body, turn) {
+  const first = body.messages[0].content;
+  const ids = [...first.matchAll(/^([FR]\d+): /gm)].map((m) => m[1]);
+  const link = (first.match(/https?:\/\/\S+\/p\/[\w-]+/) || [""])[0];
+  const balance = (first.match(/Balance due at pickup: (\$[\d,]+\.\d{2})/) || [])[1];
+  const quoteNo = (first.match(/Quote (Q-\d+)/) || [])[1];
+  const quoteTotal = (first.match(/Quote total (\$[\d,]+\.\d{2})/) || [])[1];
+  const orderNo = (first.match(/Order (SO-\d+)/) || [])[1];
+  if (turn === 1) {
+    return ids.map((key) => {
+      const block = first.split(`${key}: `)[1].split(/\n\n/)[0];
+      if (block.startsWith("Reply")) return call("draft_message", { item_id: key, channel: "email", subject: "Your signs", body: `Hi Dana, thanks for asking. Your proof for ${orderNo} is ready for you here: ${link} You can approve it or ask for changes from that page. Sound Side Signs` });
+      if (block.includes("Proof for")) return call("draft_message", { item_id: key, channel: "email", subject: "Your proof is waiting", body: "Hi Dana, just checking in on your proof. Let us know what you think! Sound Side Signs" });
+      if (block.includes("Quote")) return call("draft_message", { item_id: key, channel: "email", subject: "Following up on your quote", body: `Hi Dana, following up on quote ${quoteNo} for ${quoteTotal}. Happy to answer questions or adjust it. Sound Side Signs` });
+      if (block.includes("is ready")) return call("draft_message", { item_id: key, channel: "text", subject: "", body: `Hi, your order is ready for pickup. Balance due ${balance}. When would you like to come by? - Sound Side Signs` });
+      return call("skip_item", { item_id: key, reason: "Better as a phone call." });
+    });
+  }
+  if (turn === 2) {
+    const fixes = ids.filter((key) => first.split(`${key}: `)[1].startsWith("Proof for")).map((key) => call("draft_message", { item_id: key, channel: "email", subject: "Your proof is waiting", body: `Hi Dana, your proof is ready here: ${link} You can approve it or ask for changes from that page. Sound Side Signs` }));
+    return [...fixes, call("finish", { summary: "Drafted every follow-up." })];
+  }
+  return [call("finish", { summary: "Done." })];
+}
+
 function reply(body) {
   const turn = (body.messages.length + 1) / 2;
+  if (body.tools?.some((tool) => tool.name === "draft_message")) return serviceReply(body, turn);
   if (body.tools?.some((tool) => tool.name === "add_catalog_line")) return salesReply(turn);
   if (turn === 1) {
     return [
@@ -51,7 +80,9 @@ createServer((req, res) => {
       return res.end(JSON.stringify(seen));
     }
     const body = JSON.parse(raw || "{}");
-    seen.push({ agent: body.tools?.some((tool) => tool.name === "add_catalog_line") ? "sales" : "design", beta: req.headers["anthropic-beta"], key: Boolean(req.headers["x-api-key"] || req.headers.authorization), model: body.model, effort: body.output_config?.effort, fallbacks: body.fallbacks, tools: body.tools?.length, strict: body.tools?.every((tool) => tool.strict), messages: body.messages.length, lastUser: body.messages.at(-1) });
+    if (req.url === "/seen-full") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify(seenFull)); }
+    seenFull.push(body);
+    seen.push({ agent: body.tools?.some((tool) => tool.name === "add_catalog_line") ? "sales" : body.tools?.some((tool) => tool.name === "draft_message") ? "service" : "design", beta: req.headers["anthropic-beta"], key: Boolean(req.headers["x-api-key"] || req.headers.authorization), model: body.model, effort: body.output_config?.effort, fallbacks: body.fallbacks, tools: body.tools?.length, strict: body.tools?.every((tool) => tool.strict), messages: body.messages.length, lastUser: body.messages.at(-1) });
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: `msg_mock_${seen.length}`, type: "message", role: "assistant", model: body.model, content: reply(body), stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
   });

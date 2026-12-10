@@ -22,9 +22,9 @@ export const AGENT_TEAM = [
     key: "service",
     name: "Customer service",
     role: "Front desk",
-    status: "planned",
-    does: "Drafts replies and follow-ups: proofs waiting on the customer, quotes with no answer, orders ready for pickup.",
-    never: "Never sends a message without your OK.",
+    status: "ready",
+    does: "Drafts follow-ups for proofs waiting on the customer, quotes with no answer and orders ready for pickup, and replies to a customer's message from what SignForge knows about their work. Every link, phone number and amount is checked against your records.",
+    never: "Never sends anything: you open each draft in your own email or messages app.",
   },
   {
     key: "production",
