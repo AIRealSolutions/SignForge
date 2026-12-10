@@ -9,7 +9,7 @@ moves money or starts the cutter by itself. Page: `/agents` ("Team" in the menu)
 - Runs on the server inside a SignForge request, as the signed-in user, so Row
   Level Security limits it to that shop's data.
 - Uses Claude through the Messages API with SignForge's own tools (a manual
-  tool loop in `apps/web/src/lib/designAgent.js`). The tools change a draft in
+  tool loop in `apps/web/src/lib/agentLoop.js`). The tools change a draft in
   memory and check it with the same geometry the app uses; only the finished
   draft is saved.
 - Tools are strict (inputs must match their schema) and every input is checked
