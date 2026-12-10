@@ -10,6 +10,7 @@ import {
   colorUsage,
   commit,
   createHistory,
+  goToStep,
   duplicateObject,
   movePatch,
   nudgePatch,
@@ -163,4 +164,17 @@ test("vinyl colors keep the hex values older drafts used", () => {
   for (const hex of ["#f59e0b", "#ffffff", "#111827", "#1d4ed8", "#dc2626"]) {
     assert.ok(VINYL_COLORS.some((color) => color.value === hex), hex);
   }
+});
+
+test("history panel jumps to any step and back", () => {
+  let history = createHistory("a");
+  history = commit(history, "b");
+  history = commit(history, "c");
+  history = commit(history, "d");
+  const back = goToStep(history, 1);
+  assert.equal(back.present, "b");
+  assert.deepEqual(back.future, ["c", "d"]);
+  assert.equal(goToStep(back, 3).present, "d");
+  assert.equal(goToStep(back, 99).present, "d");
+  assert.equal(goToStep(history, 0).present, "a");
 });

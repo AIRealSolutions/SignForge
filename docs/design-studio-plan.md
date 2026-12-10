@@ -17,7 +17,7 @@ Rules that apply to every phase:
 - **Drafts survive.** Autosave in the browser now, saved designs in Supabase
   once artwork storage is built.
 
-## Desktop layout (Marc's choice, 2026-12-10)
+## Desktop layout (Marc's choice, 2026-12-10) — built 2026-12-10
 
 Marc picked a full-screen, dark "desktop app" layout for the home computer
 (reference: a mockup Marc shared; SignForge copies the arrangement only, with
@@ -45,6 +45,12 @@ its own name, icons and styling). On a wide screen the Design Studio becomes:
 The current sidebar panels move into the dock: Shop (save and proof) becomes a
 tab or menu, Outline and shadow lives under Effects, Combine under Arrange.
 Phones and narrow screens keep today's layout.
+
+**Built:** all of the above. Menus: File, Edit, View, Arrange, Path, Effects,
+Trace, Production, Window, Help. Dock tabs: Layers / Object / History and
+Color / Effects / Shop, then Production. 100% zoom fits the whole sign in the
+window. On screens 1200 px and wider the site header hides and the studio
+fills the window; narrower screens stack the same parts.
 
 Not yet backed by features (shown disabled until built): Trace and Import (D4),
 Bleed and print-and-cut marks (D4), Nesting (later), CMYK/gradients (D4),

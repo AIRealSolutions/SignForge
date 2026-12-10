@@ -263,3 +263,11 @@ export function duplicateObject(object, product, id) {
 export function checkpoint(history) {
   return { past: [...history.past, history.present].slice(-HISTORY_LIMIT), present: history.present, future: [] };
 }
+
+/** Moves through undo history to step `index` (0 = oldest kept step). */
+export function goToStep(history, index) {
+  let next = history;
+  while (next.past.length > index && next.past.length) next = undo(next);
+  while (next.past.length < index && next.future.length) next = redo(next);
+  return next;
+}

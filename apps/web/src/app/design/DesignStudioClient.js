@@ -6,6 +6,7 @@ import { buildProductionJob, VIRTUAL_CUTTER_HANDOFF_KEY } from "../../lib/produc
 import { PRODUCT_SIZES } from "../../lib/products";
 import {
   BIG_NUDGE_INCHES,
+  HISTORY_LIMIT,
   NUDGE_INCHES,
   SUBSTRATES,
   UNITS_PER_INCH,
@@ -25,6 +26,7 @@ import {
   replacePresent,
   resizeShapePatch,
   rotationFromPointer,
+  goToStep,
   rulerTicks,
   scaleFontSize,
   undo,
@@ -51,6 +53,7 @@ import {
 import { contourObjects, pathAreaSquareInches, shadowObjects } from "../../lib/contour";
 import { buildProofSvg, fontsNeeded, sameArtwork } from "../../lib/proof";
 import { saveDesign, sendProof } from "./actions";
+import { Icon, MenuBar, TabbedPanel } from "./DeskParts";
 
 const EFFECTS = {
   outline: { label: "Outline", kind: "contour", direction: "outside" },
@@ -62,7 +65,12 @@ const EFFECTS = {
 
 const DRAFT_KEY = "signforge-design-draft";
 const AUTOSAVE_KEY = "signforge-design-autosave";
-const ZOOMS = [50, 75, 100, 150, 200];
+const MIN_ZOOM = 25;
+const MAX_ZOOM = 400;
+const PRODUCTION_TARGETS = [
+  ["cutter", "Virtual Cutter (preview)"],
+  ["download", "Download job file"],
+];
 
 const initialObjects = [
   { id: "brand", type: "text", name: "Lightkeeper Realty", text: "LIGHTKEEPER REALTY", x: 50, y: 18, width: 72, height: 10, fontSize: 22, fontFamily: DEFAULT_FONT, color: "#ffffff", rotation: 0, visible: true },
@@ -159,6 +167,13 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
   const [customerApproved, setCustomerApproved] = useState(Boolean(cloud.approval));
   const [approvedBy, setApprovedBy] = useState(cloud.approval?.by || "");
   const [exporting, setExporting] = useState(false);
+  const [dockTop, setDockTop] = useState("object");
+  const [dockMid, setDockMid] = useState(cloud.enabled ? "shop" : "color");
+  const [productionTarget, setProductionTarget] = useState("cutter");
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const openSelectRef = useRef(null);
+  const stageRef = useRef(null);
+  const [stageSize, setStageSize] = useState(null);
   const svgRef = useRef(null);
   const textRefs = useRef(new Map());
   const interaction = useRef(null);
@@ -455,6 +470,38 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
     updateObject(selected.id, nudgePatch(selected, product, dx, dy), "nudge");
   }
 
+  function applyColor(value) {
+    if (!selectedIds.length) {
+      flash("Select something to color first");
+      return;
+    }
+    setObjects((current) => current.map((object) => selectedIds.includes(object.id) && !object.locked ? { ...object, color: value } : object));
+  }
+
+  function selectAll() {
+    setSelectedIds(objects.filter((object) => object.visible && !object.locked).map((object) => object.id));
+    setEditNodes(false);
+    setActiveNode(null);
+  }
+
+  function zoomBy(factor) {
+    setZoom((current) => clamp(Math.round(current * factor), MIN_ZOOM, MAX_ZOOM));
+  }
+
+  function openSaved() {
+    if (!cloud.enabled) {
+      loadDraft();
+      return;
+    }
+    setDockMid("shop");
+    window.setTimeout(() => openSelectRef.current?.focus(), 0);
+  }
+
+  function showEffect(type) {
+    setEffectType(type);
+    setDockMid("effects");
+  }
+
   function doUndo() {
     lastEdit.current = { key: null, at: 0 };
     setHistory(undo);
@@ -655,6 +702,17 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
     return () => observer.disconnect();
   }, [W, R, zoom]);
 
+  // Size of the canvas area, so 100% zoom fits the whole sign in view.
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return undefined;
+    const update = () => setStageSize({ width: stage.clientWidth, height: stage.clientHeight, wide: window.innerWidth >= 1200 });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+
   // Keyboard shortcuts. The handler is refreshed every render so it sees current state.
   keyHandler.current = (event) => {
     if (isTyping(event.target)) return;
@@ -664,6 +722,13 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
     if (event.key === "Enter" && penDraft) { event.preventDefault(); finishPen(false); return; }
     if (event.key === "Escape" && penDraft) { setPenDraft(null); return; }
     if (event.key === "Escape" && nodeMode) { setEditNodes(false); setActiveNode(null); return; }
+    if (event.key === "?") { setShowShortcuts(true); return; }
+    if (event.key === "Escape" && showShortcuts) { setShowShortcuts(false); return; }
+    if (mod && key === "s") { event.preventDefault(); if (cloud.enabled) saveToShop(); else saveDraft(); return; }
+    if (mod && key === "a") { event.preventDefault(); selectAll(); return; }
+    if (mod && (key === "=" || key === "+")) { event.preventDefault(); zoomBy(1.25); return; }
+    if (mod && key === "-") { event.preventDefault(); zoomBy(0.8); return; }
+    if (mod && key === "0") { event.preventDefault(); setZoom(100); return; }
     if (!mod && key === "p") { chooseTool("pen"); return; }
     if (!mod && key === "v") { chooseTool("select"); return; }
     if (mod && key === "z") { event.preventDefault(); if (event.shiftKey) doRedo(); else doUndo(); }
@@ -1011,38 +1076,184 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
   }
 
   const toInches = (units) => fmt(units / UNITS_PER_INCH, 3);
+  const inch2 = (units) => toInches(units).toFixed(2);
+  const multi = selectedObjects.length >= 2;
+  // 100% zoom fits the whole sign in the canvas area.
+  const STAGE_PADDING = 72;
+  // Narrow screens stack the page, so there only the width counts.
+  const fitWidth = !stageSize ? null : Math.max(160, stageSize.wide
+    ? Math.min(stageSize.width - STAGE_PADDING, ((stageSize.height - STAGE_PADDING) * (W + R)) / (H + R))
+    : stageSize.width - STAGE_PADDING);
+  const hasOpenPaths = selectedObjects.some((object) => object.type === "path" && object.subpaths.some((subpath) => !subpath.closed));
+  const selectedColorName = selected ? VINYL_COLORS.find((color) => color.value === selected.color)?.name || selected.color : null;
+
+  function renderSizeBadge() {
+    if (!selected?.visible || !selectedBox || nodeMode || tool === "pen") return null;
+    const { cx, cy, w, h } = selectedBox;
+    const left = mirrored ? W - (cx + w / 2) : cx - w / 2;
+    const label = `W: ${inch2(w)} in   H: ${inch2(h)} in`;
+    const fontSize = 12 * k;
+    const width = (label.length * 6.9 + 16) * k;
+    const height = 22 * k;
+    const x = clamp(left, -R, W - width);
+    const y = Math.max(-R, cy - h / 2 - height - 30 * k);
+    return (
+      <g className="sizeBadge" pointerEvents="none">
+        <rect x={x} y={y} width={width} height={height} rx={3 * k} fill="#2563eb" />
+        <text x={x + 8 * k} y={y + height / 2} fill="#fff" fontSize={fontSize} fontFamily="system-ui, sans-serif" fontWeight={600} dominantBaseline="central" style={{ whiteSpace: "pre" }}>{label}</text>
+      </g>
+    );
+  }
+
+  const menus = [
+    { label: "File", items: [
+      { label: "New sign", onSelect: startOver },
+      { label: cloud.enabled ? "Open saved design…" : "Open browser draft", onSelect: openSaved },
+      { separator: true },
+      { label: cloud.enabled ? "Save to shop" : "Save draft in this browser", shortcut: "Ctrl S", onSelect: cloud.enabled ? saveToShop : saveDraft, disabled: saving },
+      ...(cloud.enabled ? [{ label: "Save draft in this browser", onSelect: saveDraft }, { label: "Load browser draft", onSelect: loadDraft }] : [{ label: "Load browser draft", onSelect: loadDraft }]),
+      { separator: true },
+      { label: "Send proof to customer", onSelect: sendProofToCustomer, disabled: !cloud.enabled || !orderId || saving },
+      { label: "Export preview SVG", onSelect: exportSvg },
+      { label: "Browse templates", href: "/design/templates" },
+      { label: "Download production job", onSelect: () => exportProductionJob("download"), disabled: !usedColors.length || exporting },
+    ] },
+    { label: "Edit", items: [
+      { label: "Undo", shortcut: "Ctrl Z", onSelect: doUndo, disabled: !history.past.length },
+      { label: "Redo", shortcut: "Ctrl Shift Z", onSelect: doRedo, disabled: !history.future.length },
+      { separator: true },
+      { label: "Duplicate", shortcut: "Ctrl D", onSelect: duplicateSelected, disabled: !selected },
+      { label: "Delete", shortcut: "Del", onSelect: deleteSelected, disabled: !selectedIds.length },
+      { separator: true },
+      { label: "Select all", shortcut: "Ctrl A", onSelect: selectAll },
+      { label: "Deselect", shortcut: "Esc", onSelect: () => setSelectedId(null), disabled: !selectedIds.length },
+    ] },
+    { label: "View", items: [
+      { label: "Zoom in", shortcut: "Ctrl +", onSelect: () => zoomBy(1.25) },
+      { label: "Zoom out", shortcut: "Ctrl −", onSelect: () => zoomBy(0.8) },
+      { label: "Fit to window", shortcut: "Ctrl 0", onSelect: () => setZoom(100) },
+      { separator: true },
+      { label: "Grid", checked: showGrid, onSelect: () => setShowGrid((value) => !value) },
+      { label: "Snap to ¼ inch", checked: snap, onSelect: () => setSnap((value) => !value) },
+      { label: "Safe area", checked: showSafeArea, onSelect: () => setShowSafeArea((value) => !value) },
+      { label: "Mirror (for window lettering)", checked: mirrored, onSelect: () => setMirrored((value) => !value) },
+    ] },
+    { label: "Arrange", items: [
+      { label: "Bring to front", shortcut: "Shift ]", onSelect: () => order("front"), disabled: !selected },
+      { label: "Bring forward", shortcut: "]", onSelect: () => order("forward"), disabled: !selected },
+      { label: "Send backward", shortcut: "[", onSelect: () => order("backward"), disabled: !selected },
+      { label: "Send to back", shortcut: "Shift [", onSelect: () => order("back"), disabled: !selected },
+      { separator: true },
+      ...[["left", "Align left"], ["center", "Center across"], ["right", "Align right"], ["top", "Align top"], ["middle", "Center up and down"], ["bottom", "Align bottom"]].map(([how, label]) => ({ label, onSelect: () => align(how), disabled: !selected || selected.locked })),
+      { separator: true },
+      { label: selected?.locked ? "Unlock" : "Lock", onSelect: () => updateObject(selected.id, { locked: !selected.locked }), disabled: !selected },
+    ] },
+    { label: "Path", items: [
+      { label: "Weld", onSelect: () => combine("weld"), disabled: !multi },
+      { label: "Cut out", onSelect: () => combine("cutout"), disabled: !multi },
+      { label: "Keep overlap", onSelect: () => combine("intersect"), disabled: !multi },
+      { label: "Combine", onSelect: () => combineSelected(false), disabled: !multi },
+      { label: "Join lines", onSelect: () => combineSelected(true), disabled: !multi || !hasOpenPaths },
+      { separator: true },
+      { label: "Convert to curves", onSelect: convertSelected, disabled: !selected || selected.type === "path" || selected.locked },
+      { label: nodeMode ? "Stop editing nodes" : "Edit nodes", onSelect: () => { setEditNodes((value) => !value); setActiveNode(null); setDockTop("object"); }, disabled: selected?.type !== "path" || selected.locked },
+      { label: "Break apart", onSelect: breakSelectedApart, disabled: selected?.type !== "path" || selected.locked || selected.subpaths.length < 2 },
+      { label: "Join ends", onSelect: joinSelectedEnds, disabled: selected?.type !== "path" || selected.locked || !selected.subpaths.some((subpath) => !subpath.closed) },
+    ] },
+    { label: "Effects", items: Object.entries(EFFECTS).map(([key, spec]) => ({ label: `${spec.label}…`, onSelect: () => showEffect(key) })) },
+    { label: "Trace", items: [
+      { label: "Import image to trace", disabled: true, title: "Coming in phase D4" },
+      { label: "Trace logo to cut lines", disabled: true, title: "Coming in phase D4" },
+    ] },
+    { label: "Production", items: [
+      { label: "Send to Virtual Cutter", onSelect: () => exportProductionJob("cutter"), disabled: !usedColors.length || exporting },
+      { label: "Download job file", onSelect: () => exportProductionJob("download"), disabled: !usedColors.length || exporting },
+      { label: "Roland GS-24 (after the Raspberry Pi is set up)", disabled: true },
+      { separator: true },
+      { label: "Open the Virtual Cutter", href: "/production/virtual-cutter" },
+    ] },
+    { label: "Window", items: [
+      { label: "Layers", onSelect: () => setDockTop("layers") },
+      { label: "Object", onSelect: () => setDockTop("object") },
+      { label: "History", onSelect: () => setDockTop("history") },
+      { label: "Color", onSelect: () => setDockMid("color") },
+      { label: "Effects", onSelect: () => setDockMid("effects") },
+      { label: "Shop", onSelect: () => setDockMid("shop") },
+      { separator: true },
+      { label: "Dashboard", href: "/dashboard" },
+      { label: "Customers", href: "/customers" },
+      { label: "Quotes", href: "/quotes" },
+      { label: "Orders", href: "/orders" },
+    ] },
+    { label: "Help", items: [{ label: "Keyboard shortcuts", shortcut: "?", onSelect: () => setShowShortcuts(true) }] },
+  ];
+
+  const tools = [
+    ["select", "Select", "V", () => chooseTool("select"), tool === "select"],
+    ["pen", "Pen", "P", () => chooseTool("pen"), tool === "pen"],
+    ["text", "Add text", null, addText],
+    ["rectangle", "Add rectangle", null, () => addShape("rectangle")],
+    ["arrow", "Add arrow", null, () => addShape("arrow")],
+  ];
 
   return (
-    <main className="studioPage">
-      <section className="studioTopbar">
-        <div>
-          <p className="eyebrow">Sign layout</p>
-          <h1 className="studioTitle">Design Studio</h1>
-          <p className="studioStatus" role="status">{status}</p>
-        </div>
-        <div className="studioActions">
-          <button className="button secondary" onClick={startOver} type="button">Start over</button>
-          <button className="button secondary" onClick={loadDraft} type="button">Load draft</button>
-          <button className="button secondary" onClick={saveDraft} type="button">Save draft</button>
-          <button className="button primary" onClick={exportSvg} type="button">Export SVG</button>
-        </div>
-      </section>
+    <main className="studioPage studioDesk">
+      <header className="deskMenubar">
+        <a className="deskBrand" href="/" title="SignForge home"><span className="brandMark">SF</span><span>SignForge <em>Studio</em></span></a>
+        <MenuBar menus={menus} />
+      </header>
 
-      <section className="studioShell phaseOneStudio">
-        <aside className="toolRail" aria-label="Design tools">
-          <button aria-pressed={tool === "select"} className={`toolButton ${tool === "select" ? "active" : ""}`} onClick={() => chooseTool("select")} title="V" type="button"><span>↖</span>Select</button>
-          <button aria-pressed={tool === "pen"} className={`toolButton ${tool === "pen" ? "active" : ""}`} onClick={() => chooseTool("pen")} title="P" type="button"><span>✒</span>Pen</button>
-          <button className="toolButton" onClick={addText} type="button"><span>T</span>Text</button>
-          <button className="toolButton" onClick={() => addShape("rectangle")} type="button"><span>▭</span>Rectangle</button>
-          <button className="toolButton" onClick={() => addShape("arrow")} type="button"><span>➜</span>Arrow</button>
-          <button className="toolButton" disabled={!selected} onClick={duplicateSelected} title="Ctrl+D" type="button"><span>⧉</span>Duplicate</button>
-          <button className="toolButton dangerTool" disabled={!selectedIds.length} onClick={deleteSelected} title="Delete" type="button"><span>×</span>Delete</button>
-          <button className="toolButton" disabled={!history.past.length} onClick={doUndo} title="Ctrl+Z" type="button"><span>↶</span>Undo</button>
-          <button className="toolButton" disabled={!history.future.length} onClick={doRedo} title="Ctrl+Shift+Z" type="button"><span>↷</span>Redo</button>
+      <div className="deskCommandbar" role="toolbar" aria-label="Commands">
+        <div className="deskGroup">
+          <button onClick={startOver} title="Start a new sign (Undo brings the old one back)" type="button"><Icon name="newFile" />New</button>
+          <button onClick={openSaved} type="button"><Icon name="open" />Open</button>
+          <button disabled={saving} onClick={cloud.enabled ? saveToShop : saveDraft} title={cloud.enabled ? "Save to your shop (Ctrl S)" : "Save a draft in this browser (Ctrl S)"} type="button"><Icon name="save" />Save</button>
+          <button disabled title="Import images and files: coming in phase D4" type="button"><Icon name="import" />Import</button>
+          <button onClick={exportSvg} title="Export a preview SVG" type="button"><Icon name="export" />Export</button>
+        </div>
+        <div className="deskGroup">
+          <button disabled={!multi} onClick={() => combine("weld")} title="Shift-click two or more objects, then weld" type="button"><Icon name="weld" />Weld</button>
+          <button onClick={() => showEffect("outline")} type="button"><Icon name="contour" />Contour</button>
+          <button disabled title="Trace: coming in phase D4" type="button"><Icon name="trace" />Trace</button>
+          <button disabled title="Bleed for print and cut: coming in phase D4" type="button"><Icon name="bleed" />Bleed</button>
+          <button disabled title="Nesting: planned" type="button"><Icon name="nesting" />Nesting</button>
+        </div>
+        <div className="deskGroup deskStatus">
+          <p className={`studioStatus statusPill ${status === "Ready" ? "ready" : ""}`} role="status">{status === "Ready" && <Icon name="check" size={16} />}<span>{status === "Ready" ? "Design: Ready" : status}</span></p>
+          <label className="deskTarget">Production:
+            <select value={productionTarget} onChange={(event) => setProductionTarget(event.target.value)}>
+              {PRODUCTION_TARGETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              <option disabled value="gs24">Roland GS-24 (after Pi setup)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div className="deskBody">
+        <aside className="deskTools" aria-label="Design tools">
+          {tools.map(([icon, label, key, onClick, active]) => (
+            <button aria-label={label} aria-pressed={active === undefined ? undefined : active} className={active ? "active" : ""} key={icon} onClick={onClick} title={key ? `${label} (${key})` : label} type="button"><Icon name={icon} size={20} /></button>
+          ))}
+          <hr />
+          <button aria-label="Duplicate" disabled={!selected} onClick={duplicateSelected} title="Duplicate (Ctrl D)" type="button"><Icon name="duplicate" size={20} /></button>
+          <button aria-label="Delete" className="dangerTool" disabled={!selectedIds.length} onClick={deleteSelected} title="Delete (Del)" type="button"><Icon name="trash" size={20} /></button>
+          <button aria-label="Undo" disabled={!history.past.length} onClick={doUndo} title="Undo (Ctrl Z)" type="button"><Icon name="undo" size={20} /></button>
+          <button aria-label="Redo" disabled={!history.future.length} onClick={doRedo} title="Redo (Ctrl Shift Z)" type="button"><Icon name="redo" size={20} /></button>
+          <hr />
+          <button aria-label="Zoom in" onClick={() => zoomBy(1.25)} title="Zoom in (Ctrl +)" type="button"><Icon name="zoomIn" size={20} /></button>
+          <button aria-label="Zoom out" onClick={() => zoomBy(0.8)} title="Zoom out (Ctrl −)" type="button"><Icon name="zoomOut" size={20} /></button>
+          <button aria-label="Fit to window" onClick={() => setZoom(100)} title="Fit (Ctrl 0)" type="button"><Icon name="fit" size={20} /></button>
         </aside>
 
-        <section className="workspacePanel">
-          <div className="workspaceToolbar">
+        <section className="deskWorkspace">
+          <div className="deskDocTabs">
+            <div className="deskDocTab active" title={designId ? "Saved in your shop" : "Not saved to the shop yet"}>
+              <span>{designName || "Untitled sign"}{designId ? "" : " *"}</span>
+              <small>{product.label}</small>
+            </div>
+            <button aria-label="New sign" className="deskNewTab" onClick={startOver} title="New sign" type="button"><Icon name="plus" size={16} /></button>
+          </div>
+          <div className="workspaceToolbar deskOptions">
             <div className="toolbarGroup">
               <label>Product
                 <select value={productKey} onChange={(event) => setProductKey(event.target.value)}>
@@ -1054,11 +1265,6 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
                   {SUBSTRATES.map((item) => <option key={item.value} value={item.value}>{item.name}</option>)}
                 </select>
               </label>
-              <label>Zoom
-                <select value={zoom} onChange={(event) => setZoom(Number(event.target.value))}>
-                  {ZOOMS.map((value) => <option key={value} value={value}>{value}%</option>)}
-                </select>
-              </label>
             </div>
             <div className="toolbarGroup compactTools">
               <button aria-pressed={snap} className={snap ? "activeControl" : ""} onClick={() => setSnap((value) => !value)} title="Snap to ¼ inch (hold Alt while dragging to skip)" type="button">Snap</button>
@@ -1068,12 +1274,19 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
             </div>
           </div>
 
-          <div className="canvasStage svgStage">
+          <div className="canvasStage svgStage" ref={stageRef}>
+            {tool === "pen" && <div className="penHint">
+              <span>Click for corners, drag for curves. Click the first point to close; Enter finishes a line; Esc cancels.</span>
+              {penDraft && <>
+                <button disabled={penDraft.nodes.length < 3} onClick={() => finishPen(true)} type="button">Close shape</button>
+                <button disabled={penDraft.nodes.length < 2} onClick={() => finishPen(false)} type="button">Finish line</button>
+              </>}
+            </div>}
             <svg
               ref={svgRef}
               className="studioSvg"
               viewBox={`${-R} ${-R} ${W + R} ${H + R}`}
-              style={{ width: `${zoom}%` }}
+              style={{ width: fitWidth ? `${Math.round((fitWidth * zoom) / 100)}px` : `${zoom}%` }}
               onPointerMove={onPointerMove}
               onPointerUp={endInteraction}
               onPointerCancel={endInteraction}
@@ -1093,229 +1306,271 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
                 {renderNodes()}
                 {renderPenDraft()}
               </g>
+              {renderSizeBadge()}
             </svg>
           </div>
 
-          <div className="canvasFooter">
-            <span>{product.width} × {product.height} in (W × H)</span>
-            <span>Objects: {objects.length}</span>
-            <span>{cursor ? `Cursor ${toInches(cursor.x).toFixed(2)}, ${toInches(cursor.y).toFixed(2)} in` : "Cursor —"}</span>
-            {mirrored && <span className="warnText">Mirrored</span>}
+          <div className="deskSwatches" role="toolbar" aria-label="Vinyl colors">
+            {VINYL_COLORS.map((color) => (
+              <button aria-label={`Color ${color.name}`} className={`swatch ${selected?.color === color.value ? "swatchActive" : ""}`} disabled={!selectedIds.length} key={color.value} onClick={() => applyColor(color.value)} style={{ background: color.value }} title={color.name} type="button" />
+            ))}
+            <button aria-label="Add a vinyl color" className="deskAddSwatch" disabled title="Custom vinyl colors: planned" type="button"><Icon name="plus" size={16} /></button>
+            <span className="deskSwatchNote">{selectedIds.length ? `Click a color to apply it to ${selectedIds.length === 1 ? "the selection" : `${selectedIds.length} objects`}` : "Select artwork, then click a vinyl color"}</span>
           </div>
         </section>
 
-        <aside className="propertiesPanel">
-          <section className="shopPanel">
-            <div className="panelHeading small"><div><p className="eyebrow">Shop</p><h2>{designId ? "Saved design" : "Save to shop"}</h2></div></div>
-            {cloud.approval && <p className={`notice ${approvalBrokenNow ? "warn" : "ok"}`}>
-              {approvalBrokenNow
-                ? `Changed since ${cloud.approval.by} approved v${cloud.approval.version}. Jobs exported now are not approved; send a new proof.`
-                : `Approved by ${cloud.approval.by} (proof v${cloud.approval.version}${cloud.approval.orderNumber ? `, ${cloud.approval.orderNumber}` : ""}). Ready for production export.`}
-            </p>}
-            {cloud.enabled ? <div className="propertyForm">
-              <label className="fieldLabel">Design name<input maxLength={200} value={designName} onChange={(event) => setDesignName(event.target.value)} /></label>
-              <label className="fieldLabel">Order
-                <select value={orderId} onChange={(event) => setOrderId(event.target.value)}>
-                  <option value="">Not linked to an order</option>
-                  {orderChoices.map((order) => <option key={order.id} value={order.id}>{order.label}</option>)}
-                </select>
-              </label>
-              <div className="buttonGrid four">
-                <button disabled={saving} onClick={saveToShop} type="button">{designId ? "Save" : "Save to shop"}</button>
-                <button disabled={saving || !orderId} onClick={sendProofToCustomer} title={orderId ? "Save, then create a proof link for the customer" : "Link an order first"} type="button">Send proof</button>
-              </div>
-              {proofLink && <div className="proofLinkBox">
-                <input aria-label="Proof link" onFocus={(event) => event.target.select()} readOnly value={proofLink} />
-                <div className="buttonGrid four">
-                  <button onClick={copyProofLink} type="button">Copy link</button>
-                  <a className="linkLikeButton" href={proofLink} rel="noreferrer" target="_blank">Open proof</a>
-                </div>
-              </div>}
-              {cloud.designs?.length > 0 && <label className="fieldLabel">Open a saved design
-                <select onChange={(event) => { if (event.target.value) window.location.href = `/design?design=${event.target.value}`; }} value="">
-                  <option value="">Choose…</option>
-                  {cloud.designs.map((design) => <option key={design.id} value={design.id}>{design.name}</option>)}
-                </select>
-              </label>}
-              <p className="formNote">The browser keeps your last session too. Saving to the shop keeps the design with the order, and Send proof gives you a link for the customer to approve.</p>
-            </div> : <p className="formNote">{cloud.reason === "signed-out"
-              ? <><a href="/login?next=/design">Sign in</a> to save designs to your shop and send proofs to customers.</>
-              : SIGNED_OUT_REASONS[cloud.reason] || SIGNED_OUT_REASONS["not-configured"]}</p>}
-          </section>
-          {tool === "pen" && <section className="pathTools">
-            <div className="panelHeading small"><div><p className="eyebrow">Pen tool</p><h2>Drawing</h2></div></div>
-            <p className="formNote">Click to place corner points. Click and drag to make a curve. Click the first point to close the shape, or press Enter (or double-click) to finish an open line. Esc cancels.</p>
-            {penDraft && <div className="buttonGrid four">
-              <button disabled={penDraft.nodes.length < 3} onClick={() => finishPen(true)} type="button">Close shape</button>
-              <button disabled={penDraft.nodes.length < 2} onClick={() => finishPen(false)} type="button">Finish line</button>
-            </div>}
-          </section>}
-
-          {selectedObjects.length >= 2 && <section className="pathTools">
-            <div className="panelHeading small"><div><p className="eyebrow">{selectedObjects.length} objects selected</p><h2>Combine</h2></div></div>
-            <div className="buttonGrid">
-              <button onClick={() => combine("weld")} title="Join into one outline" type="button">Weld</button>
-              <button onClick={() => combine("cutout")} title="Cut the upper objects out of the bottom one" type="button">Cut out</button>
-              <button onClick={() => combine("intersect")} title="Keep only where they overlap" type="button">Overlap</button>
-              <button onClick={() => combineSelected(false)} title="One object, shapes unchanged" type="button">Combine</button>
-              <button disabled={!selectedObjects.some((object) => object.type === "path" && object.subpaths.some((subpath) => !subpath.closed))} onClick={() => combineSelected(true)} title="Connect the nearest ends of open lines" type="button">Join lines</button>
-            </div>
-            <p className="formNote">Weld joins overlapping letters and shapes into one cut line. Cut out removes the upper objects from the bottom one. Combine keeps every shape as it is in one object; Join lines connects the nearest open ends. The result takes the bottom object&apos;s color. Undo brings the originals back.</p>
-          </section>}
-
-          {selectedObjects.length > 0 && !nodeMode && tool !== "pen" && <section className="effectPanel">
-            <div className="panelHeading small"><div><p className="eyebrow">Two-color effects</p><h2>Outline and shadow</h2></div></div>
-            <div className="segmented" role="radiogroup" aria-label="Effect">
-              {Object.entries(EFFECTS).map(([key, spec]) => (
-                <button aria-checked={effect.type === key} className={effect.type === key ? "segmentActive" : ""} key={key} onClick={() => setEffectType(key)} role="radio" type="button">{spec.label}</button>
-              ))}
-            </div>
-            <div className="twoFieldGrid">
-              <NumberField label="Distance (in)" min={0.01} max={6} step={0.0625} value={effect.distance} onChange={(value) => setEffect((current) => ({ ...current, distance: value }))} />
-              {EFFECTS[effect.type].kind === "contour"
-                ? <label className="fieldLabel">Corners<select value={effect.join} onChange={(event) => setEffect((current) => ({ ...current, join: event.target.value }))}><option value="round">Round</option><option value="miter">Sharp</option><option value="square">Clipped</option></select></label>
-                : <NumberField label="Angle (°)" min={-180} max={360} step={15} value={effect.angle} onChange={(value) => setEffect((current) => ({ ...current, angle: value }))} />}
-            </div>
-            <label className="checkField"><input checked={effect.knockout} onChange={(event) => setEffect((current) => ({ ...current, knockout: event.target.checked }))} type="checkbox" /> {effect.type === "inline" ? "Inline as a band (hollow center)" : "Knock out under the artwork"}</label>
-            {EFFECTS[effect.type].kind === "shadow" && effect.knockout && <NumberField label="Gap from the letters (in)" min={0} max={1} step={0.0625} value={effect.gap} onChange={(value) => setEffect((current) => ({ ...current, gap: value }))} />}
-            <label className="fieldLabel">Effect color
-              <div className="swatchRow" role="radiogroup" aria-label="Effect color">
-                {VINYL_COLORS.map((color) => (
-                  <button aria-checked={effect.color === color.value} aria-label={`Effect color ${color.name}`} className={`swatch ${effect.color === color.value ? "swatchActive" : ""}`} key={color.value} onClick={() => setEffect((current) => ({ ...current, color: color.value }))} role="radio" style={{ background: color.value }} title={color.name} type="button" />
+        <aside className="deskDock propertiesPanel">
+          <TabbedPanel active={dockTop} label="Layers and object" onChange={setDockTop} tabs={[["layers", "Layers"], ["object", "Object"], ["history", "History"]]}>
+            {dockTop === "layers" && <>
+              <div className="layerList">
+                {[...objects].reverse().map((object) => (
+                  <div className={`layerItem layerButton ${selectedIds.includes(object.id) ? "selectedLayer" : ""}`} key={object.id}>
+                    <button aria-label={object.visible ? `Hide ${object.name}` : `Show ${object.name}`} className="iconButton" onClick={() => updateObject(object.id, { visible: !object.visible })} type="button"><Icon name={object.visible ? "eye" : "eyeOff"} size={16} /></button>
+                    <button className="layerName" onClick={(event) => event.shiftKey ? setSelectedIds((ids) => ids.includes(object.id) ? ids.filter((id) => id !== object.id) : [...ids, object.id]) : setSelectedId(object.id)} type="button">
+                      <i className="layerSwatch" style={{ background: object.color }} />
+                      <span><strong>{object.name}</strong><small>{object.type === "shape" ? object.shape : object.type}</small></span>
+                    </button>
+                    <button aria-label={object.locked ? `Unlock ${object.name}` : `Lock ${object.name}`} className={`iconButton ${object.locked ? "isLocked" : ""}`} onClick={() => updateObject(object.id, { locked: !object.locked })} title={object.locked ? "Locked" : "Unlocked"} type="button"><Icon name={object.locked ? "lock" : "unlock"} size={16} /></button>
+                  </div>
                 ))}
               </div>
-            </label>
-            <button className="button primary smallButton" onClick={addEffect} type="button">Add {EFFECTS[effect.type].label.toLowerCase()}{selectedObjects.length > 1 ? ` to ${selectedObjects.length} objects` : ""}</button>
-            <p className="formNote">{effect.knockout ? "Knock out saves vinyl and leaves no layer under the letters." : "A full layer behind the letters is easier to line up when applying."} Each color is cut as its own job.</p>
-          </section>}
-
-          <section>
-            <div className="panelHeading small"><div><p className="eyebrow">Selected object</p><h2>{selected?.name || "Nothing selected"}</h2></div></div>
-            {selected ? <div className="propertyForm">
-              {selected.type === "text" && <>
-                <label className="fieldLabel">Text<input value={selected.text} onChange={(event) => updateObject(selected.id, { text: event.target.value, name: event.target.value || "Text" }, "text")} /></label>
-                <label className="fieldLabel">Font<select value={selected.fontFamily} onChange={(event) => updateObject(selected.id, { fontFamily: event.target.value })}>{Object.entries(FONTS).map(([name, info]) => <option key={name} value={name}>{name} (like {info.similarTo})</option>)}</select></label>
-                <NumberField label="Font size (in)" min={0.1} max={50} step={0.25} value={selected.fontSize / UNITS_PER_INCH} onChange={(value) => updateObject(selected.id, { fontSize: fmt(value * UNITS_PER_INCH, 2) }, "fontSize")} />
-              </>}
-              <div className="twoFieldGrid">
-                <NumberField label="Center X (in)" min={0} max={product.width} value={(selected.x / 100) * product.width} onChange={(value) => updateObject(selected.id, { x: fmt((value / product.width) * 100, 3) }, "x")} />
-                <NumberField label="Center Y (in)" min={0} max={product.height} value={(selected.y / 100) * product.height} onChange={(value) => updateObject(selected.id, { y: fmt((value / product.height) * 100, 3) }, "y")} />
+              <div className="vinylUsage">
+                <p className="eyebrow">Vinyl by color</p>
+                {usage.length ? <ul>
+                  {usage.map((item) => {
+                    const name = VINYL_COLORS.find((color) => color.value === item.color)?.name || item.color;
+                    const fits = Math.min(item.widthInches, item.heightInches) + weedMargin <= rollWidth;
+                    return (
+                      <li key={item.color}>
+                        <i className="layerSwatch" style={{ background: item.color }} />
+                        <span><strong>{name}</strong><small>{item.count} object{item.count === 1 ? "" : "s"} · {item.widthInches} × {item.heightInches} in{fits ? "" : ` · wider than the ${rollWidth} in roll`}</small></span>
+                      </li>
+                    );
+                  })}
+                </ul> : <p className="formNote">No visible artwork.</p>}
               </div>
-              {selected.type === "text"
-                ? <p className="formNote">Size on the sign: {selectedBox ? `${toInches(selectedBox.w).toFixed(2)} × ${toInches(selectedBox.h).toFixed(2)} in` : "measuring…"} (letter box). Drag a corner to scale.</p>
-                : <div className="twoFieldGrid">
-                  <NumberField label="Width (in)" min={0.25} max={product.width * 2} value={(selected.width / 100) * product.width} onChange={(value) => selected.type === "path" ? replaceObject(selected.id, (object) => scalePath(object, { width: (value / product.width) * 100, height: object.height })) : updateObject(selected.id, { width: fmt((value / product.width) * 100, 3) }, "width")} />
-                  <NumberField label="Height (in)" min={0.25} max={product.height * 2} value={(selected.height / 100) * product.height} onChange={(value) => selected.type === "path" ? replaceObject(selected.id, (object) => scalePath(object, { width: object.width, height: (value / product.height) * 100 })) : updateObject(selected.id, { height: fmt((value / product.height) * 100, 3) }, "height")} />
-                </div>}
-              {selected.type === "path"
-                ? <div className="pathTools">
-                  <button aria-pressed={nodeMode} className={`button ${nodeMode ? "primary" : "secondary"} smallButton`} disabled={selected.locked} onClick={() => { setEditNodes((value) => !value); setActiveNode(null); }} type="button">{nodeMode ? "Done editing nodes" : "Edit nodes"}</button>
-                  {!nodeMode && <div className="buttonGrid four">
-                    <button disabled={selected.locked || selected.subpaths.length < 2} onClick={breakSelectedApart} title="One object per piece; letter holes stay with their letter" type="button">Break apart</button>
-                    <button disabled={selected.locked || !selected.subpaths.some((subpath) => !subpath.closed)} onClick={joinSelectedEnds} title="Close an open line, or connect the nearest ends" type="button">Join ends</button>
-                  </div>}
-                  {nodeMode && <>
-                    <p className="formNote">{activeNode ? "Drag the node or its orange handles. Delete removes the node." : "Click a node to select it. Square = corner, diamond = smooth."}</p>
-                    <div className="buttonGrid">
-                      <button disabled={!activeNode} onClick={() => editActiveNode(toggleSmooth)} type="button">{activeNode && selected.subpaths[activeNode.subpath]?.nodes[activeNode.index]?.smooth ? "Make corner" : "Make smooth"}</button>
-                      <button disabled={!activeNode} onClick={() => editActiveNode(insertNodeAfter)} type="button">Add node</button>
-                      <button disabled={!activeNode} onClick={deleteActiveNode} type="button">Delete node</button>
-                      <button disabled={!activeNode} onClick={breakActiveNode} title="Open the path at this node" type="button">Break here</button>
-                    </div>
-                  </>}
+            </>}
+
+            {dockTop === "history" && <div className="historyList">
+              {[...history.past, history.present, ...history.future].map((state, index) => {
+                const current = index === history.past.length;
+                return (
+                  <button className={`historyItem ${current ? "current" : ""} ${index > history.past.length ? "undone" : ""}`} key={index} onClick={() => setHistory((value) => goToStep(value, index))} type="button">
+                    <span>{index === 0 ? "Start" : `Step ${index}`}</span><small>{state.length} object{state.length === 1 ? "" : "s"}{current ? " · now" : ""}</small>
+                  </button>
+                );
+              }).reverse()}
+              <p className="formNote">Click a step to go back to it. The last {HISTORY_LIMIT} steps are kept.</p>
+            </div>}
+
+            {dockTop === "object" && <>
+              {multi && <div className="pathTools">
+                <p className="eyebrow">{selectedObjects.length} objects selected</p>
+                <div className="buttonGrid">
+                  <button onClick={() => combine("weld")} title="Join into one outline" type="button">Weld</button>
+                  <button onClick={() => combine("cutout")} title="Cut the upper objects out of the bottom one" type="button">Cut out</button>
+                  <button onClick={() => combine("intersect")} title="Keep only where they overlap" type="button">Overlap</button>
+                  <button onClick={() => combineSelected(false)} title="One object, shapes unchanged" type="button">Combine</button>
+                  <button disabled={!hasOpenPaths} onClick={() => combineSelected(true)} title="Connect the nearest ends of open lines" type="button">Join lines</button>
                 </div>
-                : <button className="button secondary smallButton" disabled={selected.locked} onClick={convertSelected} title="Turn into an editable outline" type="button">Convert to curves</button>}
-              <NumberField label="Rotation (°)" min={-180} max={180} step={1} value={selected.rotation || 0} onChange={(value) => updateObject(selected.id, { rotation: value }, "rotation")} />
-              <label className="fieldLabel">Vinyl color
-                <div className="swatchRow" role="radiogroup" aria-label="Vinyl color">
+                <p className="formNote">Weld joins overlapping letters and shapes into one cut line. Cut out removes the upper objects from the bottom one. The result takes the bottom object&apos;s color. Undo brings the originals back.</p>
+              </div>}
+              {selected ? <div className="propertyForm">
+                <p className="deskObjectName"><strong>{selected.name}</strong><small>{selected.type === "shape" ? selected.shape : selected.type}{selected.locked ? " · locked" : ""}</small></p>
+                {selected.type === "text" && <>
+                  <label className="fieldLabel">Text<input value={selected.text} onChange={(event) => updateObject(selected.id, { text: event.target.value, name: event.target.value || "Text" }, "text")} /></label>
+                  <label className="fieldLabel">Font<select value={selected.fontFamily} onChange={(event) => updateObject(selected.id, { fontFamily: event.target.value })}>{Object.entries(FONTS).map(([name, info]) => <option key={name} value={name}>{name} (like {info.similarTo})</option>)}</select></label>
+                  <NumberField label="Font size (in)" min={0.1} max={50} step={0.25} value={selected.fontSize / UNITS_PER_INCH} onChange={(value) => updateObject(selected.id, { fontSize: fmt(value * UNITS_PER_INCH, 2) }, "fontSize")} />
+                </>}
+                <div className="twoFieldGrid">
+                  <NumberField label="Center X (in)" min={0} max={product.width} value={(selected.x / 100) * product.width} onChange={(value) => updateObject(selected.id, { x: fmt((value / product.width) * 100, 3) }, "x")} />
+                  <NumberField label="Center Y (in)" min={0} max={product.height} value={(selected.y / 100) * product.height} onChange={(value) => updateObject(selected.id, { y: fmt((value / product.height) * 100, 3) }, "y")} />
+                </div>
+                {selected.type === "text"
+                  ? <p className="formNote">Size on the sign: {selectedBox ? `${inch2(selectedBox.w)} × ${inch2(selectedBox.h)} in` : "measuring…"} (letter box). Drag a corner to scale.</p>
+                  : <div className="twoFieldGrid">
+                    <NumberField label="Width (in)" min={0.25} max={product.width * 2} value={(selected.width / 100) * product.width} onChange={(value) => selected.type === "path" ? replaceObject(selected.id, (object) => scalePath(object, { width: (value / product.width) * 100, height: object.height })) : updateObject(selected.id, { width: fmt((value / product.width) * 100, 3) }, "width")} />
+                    <NumberField label="Height (in)" min={0.25} max={product.height * 2} value={(selected.height / 100) * product.height} onChange={(value) => selected.type === "path" ? replaceObject(selected.id, (object) => scalePath(object, { width: object.width, height: (value / product.height) * 100 })) : updateObject(selected.id, { height: fmt((value / product.height) * 100, 3) }, "height")} />
+                  </div>}
+                <NumberField label="Rotation (°)" min={-180} max={180} step={1} value={selected.rotation || 0} onChange={(value) => updateObject(selected.id, { rotation: value }, "rotation")} />
+                {selected.type === "path"
+                  ? <div className="pathTools">
+                    <button aria-pressed={nodeMode} className={`button ${nodeMode ? "primary" : "secondary"} smallButton`} disabled={selected.locked} onClick={() => { setEditNodes((value) => !value); setActiveNode(null); }} type="button">{nodeMode ? "Done editing nodes" : "Edit nodes"}</button>
+                    {!nodeMode && <div className="buttonGrid four">
+                      <button disabled={selected.locked || selected.subpaths.length < 2} onClick={breakSelectedApart} title="One object per piece; letter holes stay with their letter" type="button">Break apart</button>
+                      <button disabled={selected.locked || !selected.subpaths.some((subpath) => !subpath.closed)} onClick={joinSelectedEnds} title="Close an open line, or connect the nearest ends" type="button">Join ends</button>
+                    </div>}
+                    {nodeMode && <>
+                      <p className="formNote">{activeNode ? "Drag the node or its orange handles. Delete removes the node." : "Click a node to select it. Square = corner, diamond = smooth."}</p>
+                      <div className="buttonGrid">
+                        <button disabled={!activeNode} onClick={() => editActiveNode(toggleSmooth)} type="button">{activeNode && selected.subpaths[activeNode.subpath]?.nodes[activeNode.index]?.smooth ? "Make corner" : "Make smooth"}</button>
+                        <button disabled={!activeNode} onClick={() => editActiveNode(insertNodeAfter)} type="button">Add node</button>
+                        <button disabled={!activeNode} onClick={deleteActiveNode} type="button">Delete node</button>
+                        <button disabled={!activeNode} onClick={breakActiveNode} title="Open the path at this node" type="button">Break here</button>
+                      </div>
+                    </>}
+                  </div>
+                  : <button className="button secondary smallButton" disabled={selected.locked} onClick={convertSelected} title="Turn into an editable outline" type="button">Convert to curves</button>}
+                <div className="buttonGrid" aria-label="Align to sign">
+                  {[["left", "⇤ Left"], ["center", "↔ Center"], ["right", "Right ⇥"], ["top", "⤒ Top"], ["middle", "↕ Middle"], ["bottom", "Bottom ⤓"]].map(([how, label]) => (
+                    <button disabled={selected.locked} key={how} onClick={() => align(how)} type="button">{label}</button>
+                  ))}
+                </div>
+                <div className="buttonGrid four" aria-label="Arrange">
+                  <button onClick={() => order("front")} title="Shift+]" type="button">To front</button>
+                  <button onClick={() => order("forward")} title="]" type="button">Forward</button>
+                  <button onClick={() => order("backward")} title="[" type="button">Backward</button>
+                  <button onClick={() => order("back")} title="Shift+[" type="button">To back</button>
+                </div>
+              </div> : !multi && <p className="formNote">Click an object on the sign, or a layer, to edit it. Shift-click to select several.</p>}
+            </>}
+          </TabbedPanel>
+
+          <TabbedPanel active={dockMid} label="Color, effects and shop" onChange={setDockMid} tabs={[["color", "Color"], ["effects", "Effects"], ["shop", "Shop"]]}>
+            {dockMid === "color" && <div className="colorTab">
+              <div className="colorCurrent">
+                <i style={{ background: selected?.color || "transparent" }} />
+                <span><strong>{selected ? selectedColorName : "Nothing selected"}</strong><small>{selected ? "Vinyl color of the selection" : "Select artwork to color it"}</small></span>
+              </div>
+              <div className="colorList" role="radiogroup" aria-label="Vinyl color">
+                {VINYL_COLORS.map((color) => (
+                  <button aria-checked={selected?.color === color.value} className={selected?.color === color.value ? "active" : ""} disabled={!selectedIds.length} key={color.value} onClick={() => applyColor(color.value)} role="radio" type="button">
+                    <i style={{ background: color.value }} /><span>{color.name}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="eyebrow">Sign blank</p>
+              <div className="swatchRow" role="radiogroup" aria-label="Sign blank color">
+                {SUBSTRATES.map((item) => (
+                  <button aria-checked={substrate === item.value} aria-label={`Sign blank ${item.name}`} className={`swatch ${substrate === item.value ? "swatchActive" : ""}`} key={item.value} onClick={() => setSubstrate(item.value)} role="radio" style={{ background: item.value }} title={item.name} type="button" />
+                ))}
+              </div>
+              <p className="formNote">Each vinyl color is cut as its own job. Print colors (CMYK, spot, gradients) come with print and cut in phase D4.</p>
+            </div>}
+
+            {dockMid === "effects" && <section className="effectPanel">
+              <div className="segmented" role="radiogroup" aria-label="Effect">
+                {Object.entries(EFFECTS).map(([key, spec]) => (
+                  <button aria-checked={effect.type === key} className={effect.type === key ? "segmentActive" : ""} key={key} onClick={() => setEffectType(key)} role="radio" type="button">{spec.label}</button>
+                ))}
+              </div>
+              <div className="twoFieldGrid">
+                <NumberField label="Distance (in)" min={0.01} max={6} step={0.0625} value={effect.distance} onChange={(value) => setEffect((current) => ({ ...current, distance: value }))} />
+                {EFFECTS[effect.type].kind === "contour"
+                  ? <label className="fieldLabel">Corners<select value={effect.join} onChange={(event) => setEffect((current) => ({ ...current, join: event.target.value }))}><option value="round">Round</option><option value="miter">Sharp</option><option value="square">Clipped</option></select></label>
+                  : <NumberField label="Angle (°)" min={-180} max={360} step={15} value={effect.angle} onChange={(value) => setEffect((current) => ({ ...current, angle: value }))} />}
+              </div>
+              <label className="checkField"><input checked={effect.knockout} onChange={(event) => setEffect((current) => ({ ...current, knockout: event.target.checked }))} type="checkbox" /> {effect.type === "inline" ? "Inline as a band (hollow center)" : "Knock out under the artwork"}</label>
+              {EFFECTS[effect.type].kind === "shadow" && effect.knockout && <NumberField label="Gap from the letters (in)" min={0} max={1} step={0.0625} value={effect.gap} onChange={(value) => setEffect((current) => ({ ...current, gap: value }))} />}
+              <label className="fieldLabel">Effect color
+                <div className="swatchRow" role="radiogroup" aria-label="Effect color">
                   {VINYL_COLORS.map((color) => (
-                    <button aria-checked={selected.color === color.value} aria-label={color.name} className={`swatch ${selected.color === color.value ? "swatchActive" : ""}`} key={color.value} onClick={() => updateObject(selected.id, { color: color.value })} role="radio" style={{ background: color.value }} title={color.name} type="button" />
+                    <button aria-checked={effect.color === color.value} aria-label={`Effect color ${color.name}`} className={`swatch ${effect.color === color.value ? "swatchActive" : ""}`} key={color.value} onClick={() => setEffect((current) => ({ ...current, color: color.value }))} role="radio" style={{ background: color.value }} title={color.name} type="button" />
                   ))}
                 </div>
               </label>
-              <div className="buttonGrid" aria-label="Align to sign">
-                {[["left", "⇤ Left"], ["center", "↔ Center"], ["right", "Right ⇥"], ["top", "⤒ Top"], ["middle", "↕ Middle"], ["bottom", "Bottom ⤓"]].map(([how, label]) => (
-                  <button disabled={selected.locked} key={how} onClick={() => align(how)} type="button">{label}</button>
-                ))}
-              </div>
-              <div className="buttonGrid four" aria-label="Arrange">
-                <button onClick={() => order("front")} title="Shift+]" type="button">To front</button>
-                <button onClick={() => order("forward")} title="]" type="button">Forward</button>
-                <button onClick={() => order("backward")} title="[" type="button">Backward</button>
-                <button onClick={() => order("back")} title="Shift+[" type="button">To back</button>
-              </div>
-            </div> : <p className="formNote">Click an object on the sign, or a layer below, to edit it.</p>}
-          </section>
+              <button className="button primary smallButton" disabled={!selectedObjects.length || nodeMode || tool === "pen"} onClick={addEffect} type="button">Add {EFFECTS[effect.type].label.toLowerCase()}{selectedObjects.length > 1 ? ` to ${selectedObjects.length} objects` : ""}</button>
+              <p className="formNote">{selectedObjects.length ? (effect.knockout ? "Knock out saves vinyl and leaves no layer under the letters." : "A full layer behind the letters is easier to line up when applying.") : "Select the artwork to outline or shadow first."}</p>
+            </section>}
 
-          <section className="layersSection">
-            <div className="panelHeading small"><div><p className="eyebrow">Artwork</p><h2>Layers</h2></div></div>
-            <div className="layerList">
-              {[...objects].reverse().map((object) => (
-                <div className={`layerItem layerButton ${selectedIds.includes(object.id) ? "selectedLayer" : ""}`} key={object.id}>
-                  <button aria-label={object.visible ? `Hide ${object.name}` : `Show ${object.name}`} className="iconButton" onClick={() => updateObject(object.id, { visible: !object.visible })} type="button">{object.visible ? "◉" : "○"}</button>
-                  <button className="layerName" onClick={(event) => event.shiftKey ? setSelectedIds((ids) => ids.includes(object.id) ? ids.filter((id) => id !== object.id) : [...ids, object.id]) : setSelectedId(object.id)} type="button">
-                    <i className="layerSwatch" style={{ background: object.color }} />
-                    <span><strong>{object.name}</strong><small>{object.type === "shape" ? object.shape : object.type}</small></span>
-                  </button>
-                  <button aria-label={object.locked ? `Unlock ${object.name}` : `Lock ${object.name}`} className="iconButton" onClick={() => updateObject(object.id, { locked: !object.locked })} title={object.locked ? "Locked" : "Unlocked"} type="button">{object.locked ? "🔒" : "🔓"}</button>
+            {dockMid === "shop" && <section className="shopPanel">
+              {cloud.approval && <p className={`notice ${approvalBrokenNow ? "warn" : "ok"}`}>
+                {approvalBrokenNow
+                  ? `Changed since ${cloud.approval.by} approved v${cloud.approval.version}. Jobs exported now are not approved; send a new proof.`
+                  : `Approved by ${cloud.approval.by} (proof v${cloud.approval.version}${cloud.approval.orderNumber ? `, ${cloud.approval.orderNumber}` : ""}). Ready for production export.`}
+              </p>}
+              {cloud.enabled ? <div className="propertyForm">
+                <label className="fieldLabel">Design name<input maxLength={200} value={designName} onChange={(event) => setDesignName(event.target.value)} /></label>
+                <label className="fieldLabel">Order
+                  <select value={orderId} onChange={(event) => setOrderId(event.target.value)}>
+                    <option value="">Not linked to an order</option>
+                    {orderChoices.map((order) => <option key={order.id} value={order.id}>{order.label}</option>)}
+                  </select>
+                </label>
+                <div className="buttonGrid four">
+                  <button disabled={saving} onClick={saveToShop} type="button">{designId ? "Save" : "Save to shop"}</button>
+                  <button disabled={saving || !orderId} onClick={sendProofToCustomer} title={orderId ? "Save, then create a proof link for the customer" : "Link an order first"} type="button">Send proof</button>
                 </div>
-              ))}
+                {proofLink && <div className="proofLinkBox">
+                  <input aria-label="Proof link" onFocus={(event) => event.target.select()} readOnly value={proofLink} />
+                  <div className="buttonGrid four">
+                    <button onClick={copyProofLink} type="button">Copy link</button>
+                    <a className="linkLikeButton" href={proofLink} rel="noreferrer" target="_blank">Open proof</a>
+                  </div>
+                </div>}
+                {cloud.designs?.length > 0 && <label className="fieldLabel">Open a saved design
+                  <select onChange={(event) => { if (event.target.value) window.location.href = `/design?design=${event.target.value}`; }} ref={openSelectRef} value="">
+                    <option value="">Choose…</option>
+                    {cloud.designs.map((design) => <option key={design.id} value={design.id}>{design.name}</option>)}
+                  </select>
+                </label>}
+                <p className="formNote">Saving keeps the design with the order. Send proof gives you a link for the customer to approve.</p>
+              </div> : <p className="formNote">{cloud.reason === "signed-out"
+                ? <><a href="/login?next=/design">Sign in</a> to save designs to your shop and send proofs to customers.</>
+                : SIGNED_OUT_REASONS[cloud.reason] || SIGNED_OUT_REASONS["not-configured"]}</p>}
+            </section>}
+          </TabbedPanel>
+
+          <section className="deskPanel productionExport" aria-label="Production">
+            <div className="deskPanelTitle"><Icon name="cutter" size={16} /><h2>Production</h2></div>
+            <div className="deskPanelBody">
+              {usedColors.length ? <div className="propertyForm deskProduction">
+                <label className="deskRow">Output<select disabled value="cutter"><option value="cutter">Vinyl cutter</option></select></label>
+                <label className="deskRow">Device<select value={productionTarget} onChange={(event) => setProductionTarget(event.target.value)}>
+                  {PRODUCTION_TARGETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  <option disabled value="gs24">Roland GS-24 (after Pi setup)</option>
+                </select></label>
+                <label className="deskRow">Vinyl<select value={activeCutColor} onChange={(event) => setCutColor(event.target.value)}>{usedColors.map((color) => <option key={color.value} value={color.value}>{color.name}</option>)}</select></label>
+                <label className="deskRow">Roll<select value={rollWidth} onChange={(event) => setRollWidth(Number(event.target.value))}><option value="12">12 in</option><option value="15">15 in</option><option value="24">24 in</option></select></label>
+                <label className="deskRow">Copies<input min="1" max="100" type="number" value={copies} onChange={(event) => setCopies(clamp(Number(event.target.value) || 1, 1, 100))} /></label>
+                <label className="checkField"><input checked={weedBorder} onChange={(event) => setWeedBorder(event.target.checked)} type="checkbox" /> Weed border (¼ in)</label>
+                <label className="checkField"><input checked disabled type="checkbox" /> Cut only</label>
+                <label className="checkField" title="Print and cut with registration marks: phase D4"><input disabled type="checkbox" /> Print and cut (with marks)</label>
+                <label className="fieldLabel">Customer<input placeholder="Customer or business name" value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
+                <label className="checkField"><input checked={customerApproved} onChange={(event) => setCustomerApproved(event.target.checked)} type="checkbox" /> Customer approved this artwork</label>
+                {customerApproved && <label className="fieldLabel">Approved by<input placeholder="Name of the person who approved" value={approvedBy} onChange={(event) => setApprovedBy(event.target.value)} /></label>}
+                <button className="deskSend" disabled={exporting} onClick={() => exportProductionJob(productionTarget)} type="button"><Icon name="play" size={18} />Send to production</button>
+                <p className="formNote">Text is converted to outlines and each job cuts one vinyl color. {mirrored ? "Mirror is on, so the cut will be mirrored. " : ""}Unapproved jobs can be previewed but the engine will not run them.</p>
+              </div> : <p className="formNote">Make at least one object visible to send a cut job.</p>}
             </div>
           </section>
-
-          <section className="vinylUsage">
-            <div className="panelHeading small"><div><p className="eyebrow">Material</p><h2>Vinyl by color</h2></div></div>
-            {usage.length ? <ul>
-              {usage.map((item) => {
-                const name = VINYL_COLORS.find((color) => color.value === item.color)?.name || item.color;
-                const fits = Math.min(item.widthInches, item.heightInches) + weedMargin <= rollWidth;
-                return (
-                  <li key={item.color}>
-                    <i className="layerSwatch" style={{ background: item.color }} />
-                    <span><strong>{name}</strong><small>{item.count} object{item.count === 1 ? "" : "s"} · {item.widthInches} × {item.heightInches} in{fits ? "" : ` · wider than the ${rollWidth} in roll`}</small></span>
-                  </li>
-                );
-              })}
-            </ul> : <p className="formNote">No visible artwork.</p>}
-            <p className="formNote">Sizes are the outer box of each color, before the weed border.</p>
-          </section>
-
-          <section className="productionExport">
-            <div className="panelHeading small"><div><p className="eyebrow">Vinyl cutting</p><h2>Production export</h2></div></div>
-            {usedColors.length ? <div className="propertyForm">
-              <label className="fieldLabel">Vinyl color to cut<select value={activeCutColor} onChange={(event) => setCutColor(event.target.value)}>{usedColors.map((color) => <option key={color.value} value={color.value}>{color.name}</option>)}</select></label>
-              <div className="twoFieldGrid">
-                <label className="fieldLabel">Copies<input min="1" max="100" type="number" value={copies} onChange={(event) => setCopies(clamp(Number(event.target.value) || 1, 1, 100))} /></label>
-                <label className="fieldLabel">Roll width<select value={rollWidth} onChange={(event) => setRollWidth(Number(event.target.value))}><option value="12">12 in</option><option value="15">15 in</option><option value="24">24 in</option></select></label>
-              </div>
-              <label className="checkField"><input checked={weedBorder} onChange={(event) => setWeedBorder(event.target.checked)} type="checkbox" /> Weed border (¼ in)</label>
-              <label className="fieldLabel">Customer<input placeholder="Customer or business name" value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
-              <label className="checkField"><input checked={customerApproved} onChange={(event) => setCustomerApproved(event.target.checked)} type="checkbox" /> Customer approved this artwork</label>
-              {customerApproved && <label className="fieldLabel">Approved by<input placeholder="Name of the person who approved" value={approvedBy} onChange={(event) => setApprovedBy(event.target.value)} /></label>}
-              <p className="formNote">Text is converted to outlines. Each job cuts one vinyl color. {mirrored ? "Mirror is on, so the cut will be mirrored. " : ""}Unapproved jobs can be previewed but the engine will not run them.</p>
-              <div className="exportButtons">
-                <button className="button secondary" disabled={exporting} onClick={() => exportProductionJob("download")} type="button">Download job</button>
-                <button className="button primary" disabled={exporting} onClick={() => exportProductionJob("cutter")} type="button">Send to Virtual Cutter</button>
-              </div>
-            </div> : <p className="formNote">Make at least one object visible to export a cut job.</p>}
-          </section>
-
-          <section className="productionCheck shortcuts">
-            <p className="eyebrow">Shortcuts</p>
-            <ul>
-              <li><kbd>Arrows</kbd> nudge ⅛ in (<kbd>Shift</kbd> 1 in)</li>
-              <li><kbd>Ctrl Z</kbd> undo · <kbd>Ctrl Shift Z</kbd> redo</li>
-              <li><kbd>Ctrl D</kbd> duplicate · <kbd>Del</kbd> delete</li>
-              <li><kbd>[</kbd> <kbd>]</kbd> back / forward</li>
-              <li><kbd>Shift</kbd> drag: keep shape proportions, rotate in 15° steps</li>
-              <li><kbd>Alt</kbd> drag: move without snapping</li>
-              <li><kbd>P</kbd> pen · <kbd>V</kbd> select · <kbd>Enter</kbd> finish line</li>
-              <li><kbd>Shift</kbd> click: select several (for Weld)</li>
-              <li>Double-click a path to edit its nodes</li>
-            </ul>
-          </section>
         </aside>
-      </section>
+      </div>
+
+      <footer className="deskStatusbar">
+        <span>Selection: {selectedObjects.length ? `${selectedObjects.length} object${selectedObjects.length === 1 ? "" : "s"}` : "none"}</span>
+        <span>W: {selectedBox ? `${inch2(selectedBox.w)} in` : "—"}</span>
+        <span>H: {selectedBox ? `${inch2(selectedBox.h)} in` : "—"}</span>
+        <span title="Center of the selection">X: {selectedBox ? `${inch2(selectedBox.cx)} in` : "—"}</span>
+        <span title="Center of the selection">Y: {selectedBox ? `${inch2(selectedBox.cy)} in` : "—"}</span>
+        <span className="deskCursor">{cursor ? `Cursor ${inch2(cursor.x)}, ${inch2(cursor.y)} in` : "Cursor —"}</span>
+        {mirrored && <span className="warnText">Mirrored</span>}
+        <span className="deskSpacer" />
+        <span>{product.width} × {product.height} in · Vinyl</span>
+        <span className="deskZoom">
+          <button aria-label="Zoom out" onClick={() => zoomBy(0.8)} type="button">−</button>
+          <input aria-label="Zoom" max={MAX_ZOOM} min={MIN_ZOOM} onChange={(event) => setZoom(Number(event.target.value))} type="range" value={zoom} />
+          <button aria-label="Zoom in" onClick={() => zoomBy(1.25)} type="button">+</button>
+          <output>{zoom}%</output>
+        </span>
+      </footer>
+
+      {showShortcuts && <div className="deskDialogBackdrop" onClick={() => setShowShortcuts(false)}>
+        <section aria-label="Keyboard shortcuts" aria-modal="true" className="deskDialog productionCheck shortcuts" onClick={(event) => event.stopPropagation()} role="dialog">
+          <h2>Keyboard shortcuts</h2>
+          <ul>
+            <li><kbd>V</kbd> select · <kbd>P</kbd> pen · <kbd>Enter</kbd> finish line · <kbd>Esc</kbd> cancel</li>
+            <li><kbd>Arrows</kbd> nudge ⅛ in (<kbd>Shift</kbd> 1 in)</li>
+            <li><kbd>Ctrl Z</kbd> undo · <kbd>Ctrl Shift Z</kbd> redo · <kbd>Ctrl S</kbd> save</li>
+            <li><kbd>Ctrl D</kbd> duplicate · <kbd>Del</kbd> delete · <kbd>Ctrl A</kbd> select all</li>
+            <li><kbd>Ctrl +</kbd> / <kbd>Ctrl −</kbd> zoom · <kbd>Ctrl 0</kbd> fit</li>
+            <li><kbd>[</kbd> <kbd>]</kbd> back / forward (<kbd>Shift</kbd> to back / front)</li>
+            <li><kbd>Shift</kbd> drag: keep proportions, rotate in 15° steps · <kbd>Alt</kbd> drag: no snapping</li>
+            <li><kbd>Shift</kbd> click: select several (for Weld) · double-click a path to edit its nodes</li>
+          </ul>
+          <button className="button secondary smallButton" onClick={() => setShowShortcuts(false)} type="button">Close</button>
+        </section>
+      </div>}
     </main>
   );
 }

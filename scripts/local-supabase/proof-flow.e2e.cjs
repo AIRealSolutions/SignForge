@@ -113,7 +113,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:3124';
   await page.waitForURL(/\/design\?artwork=/); await page.waitForTimeout(1200);
   step('approvalNotice', await page.locator('.shopPanel .notice').innerText());
   step('approvedByField', await page.locator('.productionExport input[placeholder^="Name of the person"]').inputValue());
-  await page.getByRole('button', { name: 'Send to Virtual Cutter' }).click();
+  await page.getByRole('button', { name: 'Send to production' }).click();
   await page.waitForURL('**/virtual-cutter'); await page.waitForTimeout(1500);
   const body = await page.locator('body').innerText();
   step('cutter', { checksum: /CHECKSUM VERIFIED/i.test(body), approved: /APPROVAL APPROVED/i.test(body) });
