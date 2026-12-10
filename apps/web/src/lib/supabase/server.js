@@ -60,3 +60,18 @@ export async function getShopContext(returnTo) {
   if (!membership) redirect("/customers");
   return { supabase, user, membership, organizationId: membership.organization.id };
 }
+
+/**
+ * For pages that work without an account but add shop features when signed in
+ * (the Design Studio). Never redirects. `reason` says why there is no shop:
+ * "not-configured", "signed-out" or "no-shop".
+ */
+export async function getOptionalShop() {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return { shop: null, reason: "not-configured" };
+  const user = await getCurrentUser(supabase);
+  if (!user) return { shop: null, reason: "signed-out" };
+  const membership = await getCurrentMembership(supabase, user.id);
+  if (!membership) return { shop: null, reason: "no-shop" };
+  return { shop: { supabase, user, membership, organizationId: membership.organization.id }, reason: null };
+}

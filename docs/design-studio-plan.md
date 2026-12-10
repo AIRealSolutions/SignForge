@@ -121,10 +121,13 @@ in-house and tested) on flattened curves, then fit curves to the result.
 
 ## Phase D5: connected to the shop
 
-- Save designs to Supabase (artwork versions are immutable, as in the schema).
-  Open a design from a quote line or an order.
-- Proof page: the customer sees a watermarked proof, approves it or asks for
+- ✅ Save designs to Supabase (artwork versions are immutable, as in the schema).
+  Open a design from an order. *(Built 2026-12-10. Not yet: open from a quote line.)*
+- ✅ Proof page: the customer sees a watermarked proof, approves it or asks for
   changes. Approval sets the job's approval fields. No typing "approved by" by hand.
+  *(Built 2026-12-10: secret link `/p/<token>`, a newer proof replaces the old
+  link, staff can record a phone approval, editing approved artwork un-approves
+  the export.)*
 - Brand kit per customer: their logo, colors and fonts, reused on every sign.
 - Price preview: square inches of vinyl per color fed into the quote line.
 

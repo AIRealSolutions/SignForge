@@ -234,3 +234,49 @@
   background: rgba(245, 158, 11, .12) !important;
   color: var(--text) !important;
 }
+
+:global(.shopPanel .notice) {
+  margin: 0 0 .8rem;
+  padding: .6rem .7rem;
+  border-radius: .55rem;
+  font-size: .8rem;
+}
+
+:global(.shopPanel .notice.ok) {
+  border: 1px solid rgba(52, 211, 153, .35);
+  background: rgba(52, 211, 153, .08);
+  color: #6ee7b7;
+}
+
+:global(.shopPanel .notice.warn) {
+  border: 1px solid rgba(245, 158, 11, .45);
+  background: rgba(245, 158, 11, .1);
+  color: #f7bd54;
+}
+
+:global(.proofLinkBox) {
+  display: grid;
+  gap: .4rem;
+  margin-bottom: .7rem;
+}
+
+:global(.proofLinkBox input) {
+  padding: .5rem .6rem;
+  font-size: .76rem;
+}
+
+:global(.linkLikeButton) {
+  display: grid;
+  place-items: center;
+  padding: .45rem .4rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: #151a21;
+  color: var(--muted);
+  font-size: .74rem;
+  text-decoration: none;
+}
+
+:global(.shopPanel .formNote a) {
+  color: var(--accent);
+}

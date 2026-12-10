@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DEFAULT_FONT, FONTS, loadFonts, normalizeFont } from "../../lib/fonts";
 import { buildProductionJob, VIRTUAL_CUTTER_HANDOFF_KEY } from "../../lib/productionJob";
+import { PRODUCT_SIZES } from "../../lib/products";
 import {
   BIG_NUDGE_INCHES,
   NUDGE_INCHES,
@@ -48,6 +49,8 @@ import {
   toggleSmooth,
 } from "../../lib/paths";
 import { contourObjects, pathAreaSquareInches, shadowObjects } from "../../lib/contour";
+import { buildProofSvg, fontsNeeded, sameArtwork } from "../../lib/proof";
+import { saveDesign, sendProof } from "./actions";
 
 const EFFECTS = {
   outline: { label: "Outline", kind: "contour", direction: "outside" },
@@ -56,11 +59,6 @@ const EFFECTS = {
   block: { label: "Block shadow", kind: "shadow", style: "block" },
 };
 
-const PRODUCT_SIZES = {
-  "18x24": { label: "18 × 24 Yard Sign", width: 24, height: 18 },
-  "6x24": { label: "6 × 24 Rider", width: 24, height: 6 },
-  "24x36": { label: "24 × 36 Business Sign", width: 36, height: 24 },
-};
 
 const DRAFT_KEY = "signforge-design-draft";
 const AUTOSAVE_KEY = "signforge-design-autosave";
@@ -116,20 +114,34 @@ function NumberField({ label, value, onChange, step = 0.125, min, max }) {
   );
 }
 
-export default function DesignStudioClient() {
-  const [history, setHistory] = useState(() => createHistory(initialObjects));
+const SIGNED_OUT_REASONS = {
+  "not-configured": "Saving designs to your shop and sending proofs turn on once Supabase is connected.",
+  "signed-out": "signed-out",
+  "no-shop": "Create your shop on the Customers page to save designs and send proofs.",
+  "needs-update": "Saving to the shop needs a database update: run supabase/migrations/20261210000000_designs_and_proofs.sql in the Supabase SQL Editor.",
+};
+
+export default function DesignStudioClient({ cloud = { enabled: false, reason: "not-configured" } }) {
+  const loaded = cloud.initialDesign;
+  const [history, setHistory] = useState(() => createHistory(loaded ? normalizeObjects(loaded.document.objects || []) : initialObjects));
   const objects = history.present;
-  const [selectedIds, setSelectedIds] = useState(["headline"]);
+  const [approvedObjects] = useState(() => (cloud.approval ? history.present : null));
+  const [designId, setDesignId] = useState(loaded?.id || null);
+  const [designName, setDesignName] = useState(loaded?.name || "Untitled sign");
+  const [orderId, setOrderId] = useState(loaded?.orderId || cloud.presetOrderId || "");
+  const [saving, setSaving] = useState(false);
+  const [proofLink, setProofLink] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(loaded ? [] : ["headline"]);
   const [tool, setTool] = useState("select");
   const [editNodes, setEditNodes] = useState(false);
   const [activeNode, setActiveNode] = useState(null);
   const [penDraft, setPenDraft] = useState(null); // { nodes } in sign units
   const [penHover, setPenHover] = useState(null);
   const [effect, setEffect] = useState({ type: "outline", distance: 0.25, join: "round", angle: 45, knockout: false, gap: 0, color: "#dc2626" });
-  const [productKey, setProductKey] = useState("18x24");
-  const [substrate, setSubstrate] = useState(SUBSTRATES[0].value);
+  const [productKey, setProductKey] = useState(loaded?.productKey || "18x24");
+  const [substrate, setSubstrate] = useState(loaded?.document.substrate || SUBSTRATES[0].value);
   const [zoom, setZoom] = useState(100);
-  const [mirrored, setMirrored] = useState(false);
+  const [mirrored, setMirrored] = useState(Boolean(loaded?.document.mirrored));
   const [showSafeArea, setShowSafeArea] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
   const [snap, setSnap] = useState(true);
@@ -143,9 +155,9 @@ export default function DesignStudioClient() {
   const [copies, setCopies] = useState(1);
   const [weedBorder, setWeedBorder] = useState(true);
   const [rollWidth, setRollWidth] = useState(24);
-  const [customerName, setCustomerName] = useState("");
-  const [customerApproved, setCustomerApproved] = useState(false);
-  const [approvedBy, setApprovedBy] = useState("");
+  const [customerName, setCustomerName] = useState(cloud.approval?.customerName || "");
+  const [customerApproved, setCustomerApproved] = useState(Boolean(cloud.approval));
+  const [approvedBy, setApprovedBy] = useState(cloud.approval?.by || "");
   const [exporting, setExporting] = useState(false);
   const svgRef = useRef(null);
   const textRefs = useRef(new Map());
@@ -584,6 +596,10 @@ export default function DesignStudioClient() {
   useEffect(() => {
     if (!restored.current) {
       restored.current = true;
+      if (loaded) {
+        setStatus(cloud.approval ? `Approved artwork v${cloud.approval.version} loaded` : `Opened "${loaded.name}"`);
+        return;
+      }
       try {
         const saved = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || "null");
         if (Array.isArray(saved?.objects)) {
@@ -673,7 +689,8 @@ export default function DesignStudioClient() {
 
   function flash(message) {
     setStatus(message);
-    window.setTimeout(() => setStatus("Ready"), 2200);
+    // Only clear the message if nothing newer has replaced it.
+    window.setTimeout(() => setStatus((current) => (current === message ? "Ready" : current)), 2200);
   }
 
   function saveDraft() {
@@ -734,6 +751,7 @@ export default function DesignStudioClient() {
       setStatus("Enter who approved the artwork");
       return;
     }
+    const approvalBroken = Boolean(approvedObjects) && !sameArtwork(objects, approvedObjects);
     setExporting(true);
     try {
       const colorName = usedColors.find((color) => color.value === activeCutColor)?.name || activeCutColor;
@@ -747,7 +765,7 @@ export default function DesignStudioClient() {
         colorName,
         fonts,
         customerName,
-        approvedBy: customerApproved ? approvedBy : "",
+        approvedBy: customerApproved && !approvalBroken ? approvedBy : "",
         copies,
         mirror: mirrored,
         weedBorder,
@@ -755,6 +773,7 @@ export default function DesignStudioClient() {
       });
       const json = JSON.stringify(job, null, 2);
       if (destination === "cutter") {
+        if (approvalBroken) window.alert("The artwork was changed after the customer approved it, so this job is not approved. Send a new proof for the change.");
         localStorage.setItem(VIRTUAL_CUTTER_HANDOFF_KEY, json);
         window.location.href = "/production/virtual-cutter";
         return;
@@ -765,13 +784,74 @@ export default function DesignStudioClient() {
       anchor.download = `${job.jobId}.production-job.json`;
       anchor.click();
       URL.revokeObjectURL(url);
-      setStatus(`${job.jobId} exported (${job.approval.status === "approved" ? "approved" : "awaiting approval"})`);
+      setStatus(`${job.jobId} exported (${job.approval.status === "approved" ? "approved" : approvalBroken ? "awaiting approval: the artwork changed after the customer approved it" : "awaiting approval"})`);
     } catch (error) {
       setStatus(`Export failed: ${error.message}`);
     } finally {
       setExporting(false);
     }
   }
+
+  // ---- shop: save and proofs ----------------------------------------------------
+
+  async function saveToShop() {
+    setSaving(true);
+    try {
+      const result = await saveDesign(designId, { name: designName, productKey, orderId: orderId || null, document: { objects, substrate, mirrored } });
+      if (result.error) {
+        setStatus(result.error);
+        return null;
+      }
+      setDesignId(result.id);
+      window.history.replaceState(null, "", `/design?design=${result.id}`);
+      flash("Saved to your shop");
+      return result.id;
+    } catch (error) {
+      setStatus(`Could not save: ${error.message}`);
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function sendProofToCustomer() {
+    if (!orderId) {
+      setStatus("Choose the order this design is for first");
+      return;
+    }
+    const id = await saveToShop();
+    if (!id) return;
+    setSaving(true);
+    try {
+      const fonts = await loadFonts(fontsNeeded(objects));
+      const svg = buildProofSvg({ objects, product, substrate, fonts });
+      const result = await sendProof(id, svg);
+      if (result.error) {
+        setStatus(result.error);
+        return;
+      }
+      setProofLink(result.link);
+      setStatus(`Proof v${result.version} is ready. Send the link to the customer.`);
+    } catch (error) {
+      setStatus(`Could not send the proof: ${error.message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copyProofLink() {
+    try {
+      await navigator.clipboard.writeText(proofLink);
+      flash("Proof link copied");
+    } catch {
+      flash("Select the link and copy it");
+    }
+  }
+
+  const orderChoices = orderId && !(cloud.orders || []).some((order) => order.id === orderId)
+    ? [...(cloud.orders || []), { id: orderId, label: "Current order" }]
+    : cloud.orders || [];
+  const approvalBrokenNow = Boolean(approvedObjects) && !sameArtwork(objects, approvedObjects);
 
   // ---- rendering --------------------------------------------------------------
 
@@ -1025,6 +1105,43 @@ export default function DesignStudioClient() {
         </section>
 
         <aside className="propertiesPanel">
+          <section className="shopPanel">
+            <div className="panelHeading small"><div><p className="eyebrow">Shop</p><h2>{designId ? "Saved design" : "Save to shop"}</h2></div></div>
+            {cloud.approval && <p className={`notice ${approvalBrokenNow ? "warn" : "ok"}`}>
+              {approvalBrokenNow
+                ? `Changed since ${cloud.approval.by} approved v${cloud.approval.version}. Jobs exported now are not approved; send a new proof.`
+                : `Approved by ${cloud.approval.by} (proof v${cloud.approval.version}${cloud.approval.orderNumber ? `, ${cloud.approval.orderNumber}` : ""}). Ready for production export.`}
+            </p>}
+            {cloud.enabled ? <div className="propertyForm">
+              <label className="fieldLabel">Design name<input maxLength={200} value={designName} onChange={(event) => setDesignName(event.target.value)} /></label>
+              <label className="fieldLabel">Order
+                <select value={orderId} onChange={(event) => setOrderId(event.target.value)}>
+                  <option value="">Not linked to an order</option>
+                  {orderChoices.map((order) => <option key={order.id} value={order.id}>{order.label}</option>)}
+                </select>
+              </label>
+              <div className="buttonGrid four">
+                <button disabled={saving} onClick={saveToShop} type="button">{designId ? "Save" : "Save to shop"}</button>
+                <button disabled={saving || !orderId} onClick={sendProofToCustomer} title={orderId ? "Save, then create a proof link for the customer" : "Link an order first"} type="button">Send proof</button>
+              </div>
+              {proofLink && <div className="proofLinkBox">
+                <input aria-label="Proof link" onFocus={(event) => event.target.select()} readOnly value={proofLink} />
+                <div className="buttonGrid four">
+                  <button onClick={copyProofLink} type="button">Copy link</button>
+                  <a className="linkLikeButton" href={proofLink} rel="noreferrer" target="_blank">Open proof</a>
+                </div>
+              </div>}
+              {cloud.designs?.length > 0 && <label className="fieldLabel">Open a saved design
+                <select onChange={(event) => { if (event.target.value) window.location.href = `/design?design=${event.target.value}`; }} value="">
+                  <option value="">Choose…</option>
+                  {cloud.designs.map((design) => <option key={design.id} value={design.id}>{design.name}</option>)}
+                </select>
+              </label>}
+              <p className="formNote">The browser keeps your last session too. Saving to the shop keeps the design with the order, and Send proof gives you a link for the customer to approve.</p>
+            </div> : <p className="formNote">{cloud.reason === "signed-out"
+              ? <><a href="/login?next=/design">Sign in</a> to save designs to your shop and send proofs to customers.</>
+              : SIGNED_OUT_REASONS[cloud.reason] || SIGNED_OUT_REASONS["not-configured"]}</p>}
+          </section>
           {tool === "pen" && <section className="pathTools">
             <div className="panelHeading small"><div><p className="eyebrow">Pen tool</p><h2>Drawing</h2></div></div>
             <p className="formNote">Click to place corner points. Click and drag to make a curve. Click the first point to close the shape, or press Enter (or double-click) to finish an open line. Esc cancels.</p>

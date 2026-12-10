@@ -234,3 +234,35 @@ h2 { margin-bottom: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); letter-spacing: -
 .quoteNotes { margin-top: 1rem; white-space: pre-wrap; }
 .dangerLink { color: #fca5a5; }
 @media (max-width: 760px) { .quoteHeaderStatus, .statusActions { justify-items: start; justify-content: flex-start; } }
+
+/* Customer proof page */
+.proofShell { max-width: 1200px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+.proofHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+.proofLayout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1.5rem; align-items: start; }
+.proofFigure { margin: 0; }
+.proofFigure figcaption { margin-top: .6rem; color: var(--muted); font-size: .8rem; }
+.proofImageWrap { position: relative; overflow: hidden; border-radius: .75rem; background: #2b313c; box-shadow: 0 24px 70px rgba(0, 0, 0, .45); }
+.proofImage { display: block; width: 100%; height: auto; }
+.proofWatermark { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, .13); font-size: clamp(3rem, 14vw, 10rem); font-weight: 900; letter-spacing: .2em; pointer-events: none; transform: rotate(-18deg); mix-blend-mode: difference; }
+.proofSide h2 { margin-top: 0; font-size: 1.2rem; }
+.proofChecklist { margin: 0 0 1rem; padding-left: 1.1rem; color: var(--muted); font-size: .88rem; line-height: 1.7; }
+.proofForm { display: grid; gap: .4rem; }
+.proofForm textarea { width: 100%; padding: .6rem; border: 1px solid var(--border); border-radius: .6rem; background: #0f1318; color: var(--text); font: inherit; }
+.proofComment { margin: .5rem 0 0; padding: .7rem .9rem; border-left: 3px solid var(--accent); background: #151a21; color: var(--text); white-space: pre-wrap; }
+.proofForm .segmented, .orderActions .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; margin-bottom: .6rem; }
+.proofForm .segmented button { padding: .55rem .4rem; border: 1px solid var(--border); border-radius: .5rem; background: #151a21; color: var(--muted); cursor: pointer; }
+.proofForm .segmentActive { border-color: var(--accent); background: rgba(245, 158, 11, .12); color: var(--text); }
+@media (max-width: 900px) {
+  .proofLayout { grid-template-columns: 1fr; }
+  .proofHeader { flex-direction: column; }
+}
+
+/* Orders */
+.subheading { margin: 1.2rem 0 .6rem; color: var(--muted); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; }
+.plainList { margin: 0; padding-left: 1.1rem; line-height: 1.8; }
+.plainList a, .orderCallout a, .pageIntro a, .dataTable td a { color: var(--accent); }
+.plainList small, .dataTable td small { display: block; color: #7f8998; font-size: .74rem; }
+.orderCallout { margin: 0 0 1rem; padding: .75rem .9rem; border: 1px solid rgba(52, 211, 153, .35); border-radius: .6rem; background: rgba(52, 211, 153, .08); }
+.linkButton { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.inlineForm { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .4rem; }
+.inlineForm input, .inlineForm select { width: auto; min-width: 9rem; padding: .4rem .5rem; }

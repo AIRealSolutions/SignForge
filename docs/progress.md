@@ -13,12 +13,13 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 **Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Marc ran the schema SQL in that project on 2026-12-10 (reported by Marc; Claude still cannot reach the project to verify). Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
 
-**Built and waiting to be tried:** login, Customers, **Quotes** and the **new Design Studio canvas** (all merged to `main` on 2026-12-10). Design Studio **pen tool, node editing, convert to curves and Weld / Cut out** merged to `main` on 2026-12-10: try them on the live site. **Outline, inline, drop shadow and block shadow** for two-color signs merged to `main` on 2026-12-10 too. **Break apart, Break here, Combine and Join** for paths merged to `main` on 2026-12-10 as well. **Current focus:** item 1c (Supabase URL settings), then items 1d and 1e on the live site. **In parallel, for the cutter:** item 4 (put the engine on the Raspberry Pi and run the GS-24 probe). Plans: [`design-studio-plan.md`](design-studio-plan.md) (sign-design system, phases D1–D6) and [`raspberry-pi-plotter.md`](raspberry-pi-plotter.md) (Pi to GS-24).
+**Built and waiting to be tried:** login, Customers, **Quotes** and the **new Design Studio canvas** (all merged to `main` on 2026-12-10). Design Studio **pen tool, node editing, convert to curves and Weld / Cut out** merged to `main` on 2026-12-10: try them on the live site. **Outline, inline, drop shadow and block shadow** for two-color signs merged to `main` on 2026-12-10 too. **Break apart, Break here, Combine and Join** for paths merged to `main` on 2026-12-10 as well. **New, on the branch only (not merged yet): saving designs to Supabase, customer proof links and an Orders page.** It needs one more SQL file run in Supabase (item 0). **Current focus:** item 0 once Marc says "merge", then item 1c (Supabase URL settings), then items 1d and 1e on the live site. **In parallel, for the cutter:** item 4 (put the engine on the Raspberry Pi and run the GS-24 probe). Plans: [`design-studio-plan.md`](design-studio-plan.md) (sign-design system, phases D1–D6) and [`raspberry-pi-plotter.md`](raspberry-pi-plotter.md) (Pi to GS-24).
 
 **Waiting on Marc** (most urgent first):
 
 | # | Task | Where | Time | Unblocks |
 | --- | --- | --- | --- | --- |
+| 0 | After Claude merges the designs-and-proofs work (say "merge"): open `supabase/migrations/20261210000000_designs_and_proofs.sql` on GitHub, copy all of it, paste it into Supabase → SQL Editor for project `ebtfpimmkbcqjeyjjygj` and click **Run**. Until then the Orders page and the Design Studio's Shop panel say "the database needs an update" (nothing breaks). Then try it: on an order, **Open in Design Studio** → **Save to shop** → **Send proof**, open the link on your phone and approve it. | Supabase dashboard, then live site | 5 min + 15 min to try | Saved designs, customer proofs, Orders page |
 | 1 | Optional: give Claude access to project `ebtfpimmkbcqjeyjjygj` (reconnect the Supabase connector with that project's organization, or transfer the project into the main organization). Lets Claude verify the schema, run Supabase's security advisors and apply future migrations itself. | Claude settings or Supabase dashboard | 5–10 min | Claude can manage the database directly |
 | 1b | ~~Supabase values in Vercel~~ (done 2026-12-10, Production only; tick Preview too if branch previews should log in) | — | — | — |
 | 1c | In Supabase → Authentication → URL Configuration, set **Site URL** to the live SignForge address and add `https://<live address>/auth/confirm` to **Redirect URLs**. | Supabase dashboard | 3 min | Sign-up confirmation emails link back to SignForge |
@@ -36,13 +37,14 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Web app shell (Next.js App Router) | 🟡 | Builds cleanly, and the navigation renders. Dependencies are pinned with a lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
 | Database schema (Supabase) | ✅ | MVP 1 migration and seed applied by Marc to project `ebtfpimmkbcqjeyjjygj` via the SQL Editor on 2026-12-10 (not verified by Claude). Tested locally in PGlite. |
 | Login (Supabase Auth) | 🟡 | Email/password sign-in and sign-up, email confirmation route, sign-out, header account menu, session-refresh proxy. Tested in the browser against an unreachable Supabase address only; **not yet tested against the real project**. |
-| Design Studio | 🟡 | **Phase D1 done** (see [`design-studio-plan.md`](design-studio-plan.md)): real-size SVG canvas with inch rulers, grid, snap and center guides, resize and rotate handles, inches in the properties, align, arrange, lock, undo/redo, keyboard shortcuts, 11 vinyl colors, sign blank colors, vinyl-by-color sizes, autosave. Plus **production-job export** (text outlined, one vinyl color per job, SHA-256, approval, hand-off to the Virtual Cutter). **D2 first half built (on `main`):** pen tool, node editing, convert to curves, multi-select, Weld / Cut out / Overlap. **Outline, inline, drop and block shadows built (on `main`).** **Break apart, Break here, Combine, Join ends and Join lines built (on `main`).** Next: saving designs to Supabase and customer proofs. |
+| Design Studio | 🟡 | **Phase D1 done** (see [`design-studio-plan.md`](design-studio-plan.md)): real-size SVG canvas with inch rulers, grid, snap and center guides, resize and rotate handles, inches in the properties, align, arrange, lock, undo/redo, keyboard shortcuts, 11 vinyl colors, sign blank colors, vinyl-by-color sizes, autosave. Plus **production-job export** (text outlined, one vinyl color per job, SHA-256, approval, hand-off to the Virtual Cutter). **D5 saving and proofs built (on the branch, not merged):** Save to shop, open saved designs, link a design to an order, Send proof (immutable artwork version with SHA-256), approved artwork opens with the approval filled in. **D2 first half built (on `main`):** pen tool, node editing, convert to curves, multi-select, Weld / Cut out / Overlap. **Outline, inline, drop and block shadows built (on `main`).** **Break apart, Break here, Combine, Join ends and Join lines built (on `main`).** Next: open a design from a quote line, then D4 import and trace. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
 | Production contract v0.1 | ✅ | JSON Schema, sample job, and schema tests (valid jobs pass, broken ones are rejected). |
 | Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
+| Orders and proofs | 🟡 | Built on the branch: `/orders` list with metrics, order detail (status, next step, saved designs, proof history with comments, money), customer proof page `/p/<token>` (no login; watermark, checklist, approve with name and tick, or request changes with a comment), staff can record a phone approval. Approval moves the order to "Artwork approved". Needs the new SQL (Waiting on Marc #0). No emails sent yet; staff copy the link. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
 | Roland GS-24 | ⬜ | Plan written for the Raspberry Pi ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)). Read-only probe script ready: `engine/tools/pi-probe.sh`. Waiting on Marc #4. |
-| Tests | ✅ | `npm test`: 85 web tests (including Design Studio geometry, snapping, undo, paths, weld, outlines, shadows) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
+| Tests | ✅ | `npm test`: 99 web tests (including Design Studio geometry, snapping, undo, paths, weld, outlines, shadows, saved designs and proofs) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
 ## Web application: `apps/web`
@@ -55,7 +57,10 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | `/customers` | Without Supabase: fictional sample data with a banner. With Supabase: requires login, offers "Create your shop" for new users, then lists, searches and adds customers and changes status inline. |
 | `/quotes` | Without Supabase: fictional sample quotes. With Supabase: the shop's quotes with totals and pipeline metrics, plus a New quote form (customer, title, due date, sales tax %). |
 | `/quotes/[id]` | Quote builder: add lines from the catalog (price fills in) or custom, remove lines, subtotal/tax/total, mark sent/declined/expired/back to draft, accept with a deposit % (creates the order via `accept_quote()`), order summary once accepted. Empty catalog shows **Load starter catalog**. |
-| `/design` | Interactive editor (sizes, text, shapes, drag, layers, mirror, safe area, drafts, SVG export) plus the **Production export** panel |
+| `/design` | Interactive editor plus the **Production export** panel and a **Shop** panel (save, link to order, send proof, open saved designs). `?design=`, `?order=` and `?artwork=` open a saved design, start one for an order, or open approved artwork |
+| `/orders` | Orders list with metrics (needs login and the new SQL) |
+| `/orders/[id]` | Order detail: status and next step, designs, proofs with copy-link, record phone approval, money |
+| `/p/[token]` | Customer proof page, no login, no site navigation, not indexed by search engines |
 | `/design/templates` | Phase 1 template library (static cards) |
 | `/production/virtual-cutter` | Loads a v0.1 job (from a file, pasted, or sent by the Design Studio), verifies the checksum and plays the cut plan back |
 
@@ -64,7 +69,7 @@ Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching t
 ### Known issues
 
 1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused (Waiting on Marc #3).
-2. No lint or browser (Playwright) tests in the repo yet. Unit and database tests run with `node --test`.
+2. No lint yet. One browser script (`scripts/local-supabase/proof-flow.e2e.cjs`) runs by hand against the local stand-in; it is not in `npm test`. Unit and database tests run with `node --test`.
 3. Real contact details are still in the Dashboard and Quotes mock pages and the editor's starting design. The Customers sample data is now fictional.
 6. Customers can be added and their status changed, but not yet edited or deleted. A user belongs to one shop; staff invitations are not built.
 4. The web Virtual Cutter does not draw the weed border or apply rotation to fit the roll; the engine does. Its estimates can differ slightly from `signforge-engine simulate`.
@@ -78,9 +83,9 @@ Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching t
 | 2 | Customer CRM | 🟡 Live page built (list, search, add, status); needs the Supabase project; no edit/delete yet |
 | 3 | Real-estate sign product catalog | 🟡 One-click starter catalog (10 products) used by quotes; no page to edit products yet |
 | 4 | Quote creation and acceptance | 🟡 Live list and builder built (needs merge + live test) |
-| 5 | Order conversion | 🟡 Accepting a quote creates the order with its deposit; order summary on the quote; no Orders page yet |
-| 6 | Artwork upload and versioning | 🟡 Immutable `artwork_versions` table; no upload UI or storage bucket yet |
-| 7 | Proof comments and approval | 🟡 `proofs` table with recorded, final approvals; no proof page |
+| 5 | Order conversion | 🟡 Accepting a quote creates the order with its deposit; Orders list and detail built on the branch |
+| 6 | Artwork upload and versioning | 🟡 Design Studio saves designs and creates numbered, immutable artwork versions (SVG kept in the database, checked to be static); no file upload or storage bucket yet |
+| 7 | Proof comments and approval | 🟡 Built on the branch: customer proof link, approve or request changes with a comment, phone approvals, superseded links; needs the new SQL |
 | 8 | Deposit-ready payment architecture | 🟡 Orders track deposit required and amount paid; no Stripe |
 | 9 | Production Kanban board | 🟡 `production_jobs` table with engine states; dashboard is a mock |
 | 10 | Vinyl and sign-blank inventory | ⬜ |
@@ -118,12 +123,14 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 1. ~~Apply the schema~~ (Marc, 2026-12-10). Still to do: Supabase security advisors (needs Claude access, Waiting on Marc #1).
 2. ~~Login and create-your-shop~~ (built 2026-12-10; verify on the live site once Supabase is set up).
 3. ~~Quotes page on live data~~ (built 2026-12-10). Still to do: customer edit/delete, product catalog page, printable/emailable quote for customers.
-4. **Design Studio:** ~~pen tool, node editing, weld~~ (built 2026-12-10). ~~contour/outline and shadows~~ (built 2026-12-10). ~~break/join paths~~ (built 2026-12-10). Next: save designs to Supabase ([`design-studio-plan.md`](design-studio-plan.md)).
-5. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
+4. **Design Studio:** ~~pen tool, node editing, weld~~ (built 2026-12-10). ~~contour/outline and shadows~~ (built 2026-12-10). ~~break/join paths~~ (built 2026-12-10). ~~save designs and proofs~~ (built 2026-12-10, branch). Next: open from a quote line, D4 import and trace ([`design-studio-plan.md`](design-studio-plan.md)).
+5. **Artwork and proofs:** ~~proof page with customer approval~~ (built 2026-12-10, branch). Still to do: email the proof link, upload of customer files (Supabase Storage).
 6. **Production board:** Kanban of `production_jobs`; create jobs from approved proofs.
 7. Roland GS-24 adapter on the Raspberry Pi, as soon as the probe results come back ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)).
 
 ## Build log
+
+- **2026-12-10: saved designs, customer proofs and Orders (branch, not merged).** New migration `20261210000000_designs_and_proofs.sql`: `designs` table, design snapshot and static SVG on `artwork_versions`, secret `share_token` on proofs, `create_proof()`, `proof_for_customer()`, `decide_proof()`, approval moves the order on. Design Studio Shop panel, `/orders`, `/orders/[id]`, customer page `/p/<token>`. 14 new tests (database rules in PGlite, proof SVG). Tested end to end in a browser against a local Postgres 16 + PostgREST stand-in for Supabase (`scripts/local-supabase/`, see its README): sign-up, shop, quote, order, save design, proof v1, customer requests changes, proof v2, old link replaced, approval, order "Artwork approved", approved artwork opens with the approval filled in, Virtual Cutter checksum verified; no console errors. Also checked that both pages show a friendly message when the new SQL has not been run.
 
 - **2026-12-10: break and join merged to `main`.** Tests (85 web, 22 engine) and the production build passed before the merge.
 - **2026-12-10: break and join paths.** Break here (node editing), Break apart (letter holes stay with their letter), Combine (shapes unchanged), Join ends and Join lines. 8 new tests. Browser-tested: OPEN HOUSE converted and broken into 9 letters, recombined; two pen lines joined then closed; a node broken; the job went to the Virtual Cutter with the checksum verified; no console errors.
