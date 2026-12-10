@@ -72,7 +72,7 @@ test("shop settings: public phone, email, tagline and the on/off switch", async 
   form.set("public_phone", "910-555-0100");
   form.set("public_email", "Hello@SignandScreen.example");
   form.set("intake_open", "on");
-  assert.deepEqual(parseShopSettings(form).value, { tagline: "Signs that sell.", public_phone: "910-555-0100", public_email: "hello@signandscreen.example", intake_open: true });
+  assert.deepEqual(parseShopSettings(form).value, { tagline: "Signs that sell.", public_phone: "910-555-0100", public_email: "hello@signandscreen.example", intake_open: true, brand_color: null, about: null, service_area: null, hours: null, street_address: null });
   form.delete("intake_open");
   assert.equal(parseShopSettings(form).value.intake_open, false);
   form.set("public_email", "nope");

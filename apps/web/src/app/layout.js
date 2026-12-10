@@ -1,8 +1,8 @@
 import "./globals.css";
 import AccountMenu from "./AccountMenu";
 import SiteChrome from "./SiteChrome";
-import { createSupabaseServerClient, getCurrentUser } from "../lib/supabase/server";
-import { getPublicShop } from "../lib/supabase/publicShop";
+import { isSupabaseConfigured } from "../lib/supabase/config";
+import { isShopHomeRequest } from "../lib/supabase/publicShop";
 
 export const metadata = {
   title: "SignForge",
@@ -22,10 +22,9 @@ const navigation = [
 ];
 
 export default async function RootLayout({ children }) {
-  // On a shop's web address the home page belongs to its clients: no staff
-  // menu there unless a staff member is signed in.
-  const shop = await getPublicShop(null);
-  const publicHome = Boolean(shop) && !(await getCurrentUser(await createSupabaseServerClient()));
+  // A shop's home page has its own header (logo, menu, Start your project):
+  // no SignForge staff menu there.
+  const publicHome = isSupabaseConfigured() ? await isShopHomeRequest() : false;
   return (
     <html lang="en">
       <body>

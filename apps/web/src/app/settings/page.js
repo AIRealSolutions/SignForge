@@ -1,8 +1,9 @@
 import { planState } from "../../lib/billing";
 import { shopToday } from "../../lib/dashboard";
-import { INTAKE_UPDATE_MESSAGE, isMissingSchema } from "../../lib/supabase/config";
+import { getSupabaseConfig, isMissingSchema } from "../../lib/supabase/config";
 import { getShopContext } from "../../lib/supabase/server";
-import { AddWebAddressForm, PublicInfoForm, RemoveWebAddress } from "./SettingsForms";
+import { logoUrl } from "../../lib/shopSite";
+import { AddWebAddressForm, LogoForm, PublicInfoForm, RemoveWebAddress } from "./SettingsForms";
 
 export const metadata = { title: "Settings · SignForge" };
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export default async function SettingsPage() {
   }
   const { supabase, membership, organizationId } = context;
   const [shop, domains, plan, payments] = await Promise.all([
-    supabase.from("organizations").select("name, slug, tagline, public_phone, public_email, intake_open").eq("id", organizationId).maybeSingle(),
+    supabase.from("organizations").select("name, slug, tagline, public_phone, public_email, intake_open, brand_color, logo_path, about, service_area, hours, street_address").eq("id", organizationId).maybeSingle(),
     supabase.from("organization_domains").select("hostname, created_at").eq("organization_id", organizationId).order("created_at"),
     supabase.from("shop_subscriptions").select("plan, status, monthly_price, trial_ends_on, paid_through").eq("organization_id", organizationId).maybeSingle(),
     supabase.from("shop_payments").select("id, amount, paid_on, covers_through, method").eq("organization_id", organizationId).order("paid_on", { ascending: false }).limit(12),
@@ -23,7 +24,8 @@ export default async function SettingsPage() {
   const planInfo = plan.error ? null : plan.data;
   const state = planInfo ? planState(planInfo, shopToday()) : null;
   if (isMissingSchema(shop.error) || isMissingSchema(domains.error)) {
-    return <main className="appShell"><section className="pageHeader"><div><h1 className="pageTitle">Settings</h1></div></section><p className="formError">{INTAKE_UPDATE_MESSAGE}</p></main>;
+    const SHOP_SITE_UPDATE_MESSAGE = "The database needs the latest update. Run the newest SQL file from Claude (supabase/migrations/20261213000000_shop_website.sql, and 20261211/20261212 if not run yet) in the Supabase SQL Editor.";
+    return <main className="appShell"><section className="pageHeader"><div><h1 className="pageTitle">Settings</h1></div></section><p className="formError">{SHOP_SITE_UPDATE_MESSAGE}</p></main>;
   }
   if (shop.error) throw new Error(`Could not load settings: ${shop.error.message}`);
   const canEdit = ["owner", "admin"].includes(membership.role);
@@ -41,7 +43,10 @@ export default async function SettingsPage() {
 
       <section className="workspaceGrid">
         <div className="panel">
-          <div className="panelHeader"><div><p className="eyebrow">Home page</p><h2>Public details</h2></div></div>
+          <div className="panelHeader"><div><p className="eyebrow">Home page</p><h2>Your website</h2></div></div>
+          <h3>Logo</h3>
+          <LogoForm canEdit={canEdit} logoUrl={logoUrl(getSupabaseConfig()?.url, shop.data.logo_path)} organizationId={organizationId} />
+          <h3>Details</h3>
           <PublicInfoForm canEdit={canEdit} shop={shop.data} />
         </div>
 

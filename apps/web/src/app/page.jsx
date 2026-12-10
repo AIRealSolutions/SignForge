@@ -49,7 +49,7 @@ export default async function HomePage({ searchParams }) {
   if (shop) {
     const supabase = await createSupabaseServerClient();
     const signedIn = Boolean(await getCurrentUser(supabase));
-    return <ShopLanding shop={shop} signedIn={signedIn} startHref={slug ? `/start?shop=${encodeURIComponent(shop.slug)}` : "/start"} />;
+    return <ShopLanding shop={shop} signedIn={signedIn} viaSlug={Boolean(slug)} />;
   }
   return (
     <main>

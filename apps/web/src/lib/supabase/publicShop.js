@@ -21,3 +21,9 @@ export const getPublicShop = cache(async (slug = null) => {
   if (error) return null;
   return (Array.isArray(data) ? data[0] : data) || null;
 });
+
+/** True on a shop's own home page: its web address, or /?shop=<slug> (flagged by the proxy). */
+export async function isShopHomeRequest() {
+  if ((await headers()).get("x-shop-page") === "1") return true;
+  return Boolean(await getPublicShop(null));
+}

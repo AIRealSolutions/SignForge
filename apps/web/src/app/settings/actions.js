@@ -45,3 +45,17 @@ export async function removeWebAddress(hostname) {
   revalidatePath("/settings");
   return { ok: true };
 }
+
+/** Saves (or clears, with null) the shop's logo, and removes the old file. */
+export async function setShopLogo(path) {
+  const shop = await requireManager();
+  if (shop.error) return shop;
+  if (path !== null && !new RegExp(`^${shop.organizationId}/logo-\\d+\\.(png|jpg|webp)$`).test(String(path))) return { error: "That logo is not in your shop's folder." };
+  const { data: current } = await shop.supabase.from("organizations").select("logo_path").eq("id", shop.organizationId).maybeSingle();
+  const { error } = await shop.supabase.from("organizations").update({ logo_path: path }).eq("id", shop.organizationId);
+  if (error) return { error: `Could not save the logo: ${error.message}` };
+  if (current?.logo_path && current.logo_path !== path) await shop.supabase.storage.from("shop-assets").remove([current.logo_path]);
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}

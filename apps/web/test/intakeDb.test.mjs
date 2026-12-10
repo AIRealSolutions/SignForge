@@ -36,7 +36,7 @@ test("anyone can see a shop's public details by slug or web address; owners mana
   await assert.rejects(h.as(BOB, () => h.db.query("insert into organization_domains (hostname, organization_id) values ('evil.example', $1)", [shopA])));
   await assert.rejects(h.as(ALICE, () => h.db.query("insert into organization_domains (hostname, organization_id) values ('Not A Host', $1)", [shopA])));
   const byHost = await h.asAnon(() => h.one("select * from public_shop('SignAndScreen.com:443')"));
-  assert.deepEqual({ ...byHost }, { slug: "shop-a", name: "Shop A", tagline: "Signs that sell", public_phone: "910-555-0100", public_email: null, intake_open: true });
+  assert.deepEqual({ ...byHost }, { slug: "shop-a", name: "Shop A", tagline: "Signs that sell", public_phone: "910-555-0100", public_email: null, intake_open: true, brand_color: null, logo_path: null, about: null, service_area: null, hours: null, street_address: null });
   assert.equal((await h.asAnon(() => h.one("select * from public_shop(null, 'SHOP-B')"))).name, "Shop B");
   assert.equal(await h.asAnon(() => h.one("select * from public_shop('unknown.example')")), undefined);
   // Anonymous visitors cannot list shops or addresses directly
@@ -109,4 +109,20 @@ test("too many public requests in an hour are refused", async () => {
   const { count } = await h.one("select count(*)::int as count from client_intakes where organization_id = $1 and source = 'web' and created_at > now() - interval '1 hour'", [shopA]);
   for (let i = count; i < 30; i += 1) await submit();
   await assert.rejects(submit(), /Too many requests/);
+});
+
+test("shop website: owners set branding and upload logos only into their own folder; anyone reads them", async () => {
+  await h.as(ALICE, () => h.db.query("update organizations set brand_color = '#0a3d62', about = 'Since 2010', hours = 'Mon-Fri 8-5' where id = $1", [shopA]));
+  await assert.rejects(h.as(ALICE, () => h.db.query("update organizations set brand_color = 'blue' where id = $1", [shopA])));
+  const shop = await h.asAnon(() => h.one("select brand_color, about, hours from public_shop(null, 'shop-a')"));
+  assert.deepEqual({ ...shop }, { brand_color: "#0a3d62", about: "Since 2010", hours: "Mon-Fri 8-5" });
+  const put = (userId, name) => h.as(userId, () => h.db.query("insert into storage.objects (bucket_id, name, metadata) values ('shop-assets', $1, '{}')", [name]));
+  await put(ALICE, `${shopA}/logo-1.png`);
+  await assert.rejects(put(BOB, `${shopA}/logo-2.png`));
+  await assert.rejects(put(ALICE, `${shopB}/logo-3.png`));
+  await assert.rejects(put(ALICE, "not-a-shop/logo.png"));
+  await assert.rejects(h.asAnon(() => h.db.query("insert into storage.objects (bucket_id, name) values ('shop-assets', $1)", [`${shopA}/x.png`])));
+  assert.equal((await h.as(BOB, () => h.all("delete from storage.objects where bucket_id = 'shop-assets' returning name"))).length, 0);
+  assert.equal((await h.as(ALICE, () => h.all("delete from storage.objects where bucket_id = 'shop-assets' returning name"))).length, 1);
+  assert.equal((await h.one("select public from storage.buckets where id = 'shop-assets'")).public, true);
 });

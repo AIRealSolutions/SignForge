@@ -140,7 +140,13 @@ export function parseShopSettings(form) {
     public_phone: read(form, "public_phone").slice(0, 40) || null,
     public_email: read(form, "public_email").toLowerCase().slice(0, 254) || null,
     intake_open: read(form, "intake_open") === "on",
+    brand_color: read(form, "brand_color").toLowerCase() || null,
+    about: read(form, "about").slice(0, 1500) || null,
+    service_area: read(form, "service_area").slice(0, 200) || null,
+    hours: read(form, "hours").slice(0, 300) || null,
+    street_address: read(form, "street_address").slice(0, 300) || null,
   };
+  if (value.brand_color && !HEX.test(value.brand_color)) return { error: "The brand color must be a color code like #0a3d62." };
   if (value.public_email && !EMAIL.test(value.public_email)) return { error: "That email address does not look right." };
   if (value.public_phone && value.public_phone.replace(/\D/g, "").length < 7) return { error: "That phone number looks too short." };
   return { value };

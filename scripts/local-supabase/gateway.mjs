@@ -74,6 +74,25 @@ function storage(req, res, url, raw) {
       const type = execFileSync("psql", ["-h", "/tmp", "-p", "54329", "-U", "postgres", "-qtA", "-v", `bucket=${key.split("/")[0]}`, "-v", `name=${key.split("/").slice(1).join("/")}`], { input: "select metadata->>'mimetype' from storage.objects where bucket_id = :'bucket' and name = :'name';", encoding: "utf8" }).trim();
       return sendRaw(res, 200, type || "application/octet-stream", fs.readFileSync(path.join(FILES, key)));
     }
+    if (req.method === "GET" && rest.startsWith("public/")) {
+      // Public buckets (shop logos): anyone may read.
+      const [bucket, ...parts] = rest.slice(7).split("/");
+      const name = parts.join("/");
+      const row = execFileSync("psql", ["-h", "/tmp", "-p", "54329", "-U", "postgres", "-qtA", "-v", `bucket=${bucket}`, "-v", `name=${name}`], { input: "select o.metadata->>'mimetype' from storage.objects o join storage.buckets b on b.id = o.bucket_id where b.public and o.bucket_id = :'bucket' and o.name = :'name';", encoding: "utf8" }).trim();
+      if (!row) return send(res, 400, { statusCode: "404", error: "not_found", message: "Object not found" });
+      return sendRaw(res, 200, row, fs.readFileSync(path.join(FILES, bucket, name)));
+    }
+    if (req.method === "DELETE") {
+      // remove(): deletes the objects the caller may delete (RLS).
+      const bucket = rest.split("/")[0];
+      const body = raw.length ? JSON.parse(raw.toString()) : {};
+      const removed = [];
+      for (const name of body.prefixes || []) {
+        const out = sqlAs(claims, "delete from storage.objects where bucket_id = :'bucket' and name = :'name' returning 'gone';", { bucket, name });
+        if (out.includes("gone")) { removed.push({ name, bucket_id: bucket }); fs.rmSync(path.join(FILES, bucket, name), { force: true }); }
+      }
+      return send(res, 200, removed);
+    }
     if (req.method === "GET" && !rest.startsWith("public/")) {
       // download() (GET object/<bucket>/<path>, or object/authenticated/…): the
       // caller must be allowed to read the object (RLS select).

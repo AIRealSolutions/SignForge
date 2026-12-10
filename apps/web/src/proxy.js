@@ -12,7 +12,15 @@ export async function proxy(request) {
   const landing = authLandingRedirect(request.nextUrl);
   if (landing) return NextResponse.redirect(new URL(landing, request.url));
 
-  let response = NextResponse.next({ request });
+  // Tells the layout that this is a shop's own home page (/?shop=<slug>), so
+  // the staff menu is left off. Never trusted from the browser.
+  const forwarded = () => {
+    const headers = new Headers(request.headers);
+    headers.delete("x-shop-page");
+    if (request.nextUrl.pathname === "/" && request.nextUrl.searchParams.get("shop")) headers.set("x-shop-page", "1");
+    return headers;
+  };
+  let response = NextResponse.next({ request: { headers: forwarded() } });
   const supabase = createServerClient(config.url, config.key, {
     cookies: {
       getAll() {
@@ -20,7 +28,7 @@ export async function proxy(request) {
       },
       setAll(cookiesToSet, headers) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
+        response = NextResponse.next({ request: { headers: forwarded() } });
         cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
         Object.entries(headers ?? {}).forEach(([key, value]) => response.headers.set(key, value));
       },
