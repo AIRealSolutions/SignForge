@@ -22,8 +22,9 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | 0 | ~~Run the designs-and-proofs SQL~~ (done by Marc 2026-12-10; not verified by Claude). Now try it: on an order, **New design for this order** → **Save to shop** → **Send proof**, open the link on your phone and approve it. Report any error to Claude. | Live site | 15 min | Confirms saved designs, proofs and Orders work live |
 | 1 | Optional: give Claude access to project `ebtfpimmkbcqjeyjjygj` (reconnect the Supabase connector with that project's organization, or transfer the project into the main organization). Lets Claude verify the schema, run Supabase's security advisors and apply future migrations itself. | Claude settings or Supabase dashboard | 5–10 min | Claude can manage the database directly |
 | 1b | ~~Supabase values in Vercel~~ (done 2026-12-10, Production only; tick Preview too if branch previews should log in) | — | — | — |
-| 1c | In Supabase → Authentication → URL Configuration, set **Site URL** to the live SignForge address and add `https://<live address>/auth/confirm` to **Redirect URLs**. | Supabase dashboard | 3 min | Sign-up confirmation emails link back to SignForge |
-| 1d | After the production deploy of 2026-12-10 finishes: go to `/login`, create an account, confirm the email, create the shop and add a test customer. Report any error to Claude. | Phone or computer | 10 min | Confirms login and live data work end to end |
+| 1c | ~~Supabase URL settings~~ (done by Marc 2026-12-10) | — | — | — |
+| 1d | Signed in on the live site 2026-12-10 (account confirmed by SQL because Supabase's built-in email hit its limit). Still to do: create the shop and a test customer, then a quote → order → proof. Report any error to Claude. | Live site | 20 min | Confirms live data end to end |
+| 1f | Before staff or customers sign up: connect a real email sender (for example Resend) to Supabase so confirmation emails are not limited to a few per hour. Claude will walk through it; needs DNS records at GoDaddy. | Supabase, Resend, GoDaddy | 20–30 min | Reliable sign-up and (later) proof emails |
 | 1e | Merged 2026-12-10. On the live site: open a quote, click **Load starter catalog**, add lines, accept the quote. Also try the Design Studio: drag, resize, rotate, undo. Report any error to Claude. | Live site | 20 min | Confirms quotes → orders work end to end, and the new editor |
 | 2 | Open the live site (merged to `main` on 2026-12-10, so Vercel should have deployed it). Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
 | 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
@@ -129,6 +130,8 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 7. Roland GS-24 adapter on the Raspberry Pi, as soon as the probe results come back ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)).
 
 ## Build log
+
+- **2026-12-10: Marc signed in on the live site.** Supabase's built-in email stopped sending after a few tries, so the account was confirmed in the SQL Editor. Custom email sender added to Waiting on Marc (1f).
 
 - **2026-12-10: sign-up link fixes (merged to `main`; tests 101 web, 22 engine and the build passed first).** Marc's first live sign-up reached the site but did not sign him in. Email links that land on the home page (`/?code=`) now go on to `/auth/confirm`; expired-link errors go to the login page; the login page explains that opening the email in another browser or device cannot sign you in, but the email is confirmed, so sign in with the password. Failed links are logged in Vercel's function logs. 1 new test.
 
