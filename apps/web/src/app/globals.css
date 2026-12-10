@@ -289,3 +289,24 @@ a.pipelineItem:hover { border-color: rgba(245, 158, 11, .45); color: var(--text)
 .dashColumns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 1rem; align-items: start; margin-top: 1rem; }
 .dashMain, .dashSide { display: grid; gap: 1rem; }
 @media (max-width: 900px) { .dashColumns { grid-template-columns: 1fr; } }
+
+/* Products page */
+.visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.metricSmall { font-size: 1.15rem !important; }
+.emptyState { display: grid; gap: .8rem; justify-items: start; padding: 1rem 0; }
+.emptyState h2 { margin: 0; }
+.cellNote { display: block; margin-top: .2rem; color: #7f8998; font-size: .78rem; }
+.productTable td { padding: .8rem .65rem; }
+.rowActions { white-space: nowrap; text-align: right; }
+.rowActions > * + * { margin-left: .8rem; }
+.linkButton.danger { color: #fca5a5; }
+.linkButton:disabled { opacity: .5; cursor: wait; }
+.toggleChip { padding: .2rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: #10141a; color: #7f8998; font-size: .76rem; font-weight: 800; cursor: pointer; }
+.toggleChip.on { border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .1); color: #6ee7b7; }
+.inactiveRow td { opacity: .55; }
+.inactiveRow td.rowActions { opacity: 1; }
+.editingRow td { background: #12161c; }
+.productEditForm { gap: .7rem; }
+.formActions { display: flex; gap: .6rem; }
+.dataTable td small.formError { color: #fca5a5; }
+.productTable td:nth-child(3), .productTable td:nth-child(4) { white-space: nowrap; }

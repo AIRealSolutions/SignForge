@@ -102,6 +102,7 @@ export default async function QuotePage({ params }) {
               <div className="panelHeader"><div><p className="eyebrow">Pricing</p><h2>Add line</h2></div></div>
               {!products.length && <LoadCatalogButton quoteId={quote.id} />}
               <AddLineForm products={products} quoteId={quote.id} />
+              <p className="formNote">Prices come from <a href="/products">Products</a>. Changing a price there does not change lines already on a quote.</p>
             </section>
           )}
 
