@@ -57,13 +57,24 @@ The core of a real sign design system.
   0.05 in, which is finer than a vinyl blade can follow.
 - Path objects are part of the production export and run on the engine.
 
+**Built 2026-12-10 (break and join):**
+
+- Break here (node editing): opens a closed shape at a node, or splits a line
+  in two. Curve handles stay on each side.
+- Break apart: one object per piece. Letter counters stay with their letter
+  (B keeps both holes), and rotation and color are kept.
+- Combine: several objects become one path with every shape unchanged
+  (unlike Weld).
+- Join ends: closes an open line, or connects the nearest ends of two lines.
+  Ends within 0.05 in become one node; farther ends get a straight segment.
+  Join lines does the same across several selected objects.
+
 **Still to do in D2:**
 
-- Break and join paths; join two open lines end to end.
 - Fit curves back onto welded outlines (fewer nodes).
 - More shapes: ellipse, rounded rectangle, polygon, star, and arrows in
   several styles.
-- Group and ungroup. Combine and break apart compound paths.
+- Group and ungroup.
 - Drag a selection box to select. Align and distribute between objects, not
   only to the sign.
 - Precise transforms: scale by percent, mirror horizontally or vertically,
