@@ -90,6 +90,8 @@ $E cancel SF-DEMO-1001
 | `machines` | Known machine adapters |
 | `approve <job> [--yes]` | Local operator confirmation: `ready` → `operator_approved` |
 | `run <job> [--step-delay-ms N]` | Run an approved job on the fake plotter |
+| `run <job> --adapter roland-gs24 [--device PATH] [--flip-feed]` | Cut an approved job on the Roland GS-24 over USB (default `/dev/usb/lp0`; a non-`/dev` path writes the commands to a file instead). Speed and force come from the cutter's panel. |
+| `test-cut [--device PATH] [--flip-feed]` | First physical cut: 1 in square, triangle and L on scrap vinyl. See `docs/raspberry-pi-plotter.md` Step 3. |
 | `pause`, `resume`, `cancel <job>` | Control a running job. The run loop checks between steps. |
 | `set-state <job> <state>` | Manual state change, still subject to the transition rules |
 | `history <job>` | Timestamped state history |
@@ -102,7 +104,7 @@ $E cancel SF-DEMO-1001
 - **Applied from the job:** scale from the viewBox to the artwork's physical size, mirror, orientation (`as_designed`, `rotate_90`, or `auto`, which turns the artwork only when that is the only way it fits the roll), copies, spacing, weed border and passes.
 - **Rejected with a clear error:** live text, `transform` attributes, arcs (`A`), raster images, `<use>`, a missing viewBox, and artwork that does not fit the roll.
 
-Paths are ordered nearest-first to reduce travel. The same plan will feed the Roland GS-24 adapter.
+Paths are ordered nearest-first to reduce travel. The same plan feeds the Roland GS-24 adapter (`src/roland.rs`).
 
 ## Fake plotter log
 
@@ -173,7 +175,7 @@ A job can only run after local operator approval. Every change is timestamped in
 - The job, including its weed border, must fit the stated roll width.
 - The machine target must be `virtual_cutter`.
 - Running requires local operator approval. Cloud approval alone never starts a cut.
-- No USB output or Roland commands exist in this version.
+- The Roland GS-24 adapter (CAMM-GL III mode 2 over USB) is built but has not yet cut on real hardware; `test-cut` confirms units and mirroring first.
 
 ## Next milestone
 

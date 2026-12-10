@@ -14,6 +14,7 @@ use std::{
 
 mod motion;
 mod plotter;
+mod roland;
 mod states;
 
 #[derive(Parser)]
@@ -57,12 +58,23 @@ enum Command {
     /// Run an operator-approved job through a machine adapter.
     Run {
         job_id: String,
-        /// Machine adapter. Only the fake plotter exists in this version.
+        /// Machine adapter: fake-plotter (log only) or roland-gs24 (moves the blade).
         #[arg(long, value_enum, default_value = "fake-plotter")]
         adapter: Adapter,
         /// Pause between motion steps, to make pause and cancel testable.
         #[arg(long, default_value_t = 0)]
         step_delay_ms: u64,
+        #[command(flatten)]
+        cutter: CutterArgs,
+    },
+    /// First physical cut on the GS-24: a 1 inch square, a triangle and an "L"
+    /// on scrap vinyl. Checks size and that cuts are not mirror images.
+    TestCut {
+        #[command(flatten)]
+        cutter: CutterArgs,
+        /// Skip the "type CUT" prompt (for scripted testing only).
+        #[arg(long)]
+        yes: bool,
     },
     /// Pause a running job. The run loop lifts the blade and waits.
     Pause { job_id: String },
@@ -72,9 +84,21 @@ enum Command {
     Cancel { job_id: String },
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
 enum Adapter {
     FakePlotter,
+    RolandGs24,
+}
+
+#[derive(clap::Args, Clone, Debug)]
+struct CutterArgs {
+    /// The GS-24's USB device, or a file path to write the commands to instead
+    /// of cutting (to inspect them first).
+    #[arg(long, default_value = roland::DEFAULT_DEVICE)]
+    device: PathBuf,
+    /// Mirror along the roll. Use only if the test cut's "L" came out backwards.
+    #[arg(long)]
+    flip_feed: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -238,8 +262,9 @@ fn main() -> Result<()> {
         Command::Inspect { job } => inspect(&connection, &job),
         Command::Machines => list_machines(&connection),
         Command::Approve { job_id, yes } => approve(&mut connection, &job_id, yes),
-        Command::Run { job_id, adapter: Adapter::FakePlotter, step_delay_ms } => {
-            run_fake_plotter(&mut connection, &data_dir, &job_id, step_delay_ms)
+        Command::TestCut { cutter, yes } => test_cut(&cutter, yes),
+        Command::Run { job_id, adapter, step_delay_ms, cutter } => {
+            run_job(&mut connection, &data_dir, &job_id, step_delay_ms, adapter, &cutter)
         }
         Command::Pause { job_id } => change_state(&mut connection, &job_id, "paused", "paused by operator"),
         Command::Resume { job_id } => change_state(&mut connection, &job_id, "running", "resumed by operator"),
@@ -322,7 +347,7 @@ fn status(connection: &Connection, database_path: &Path) -> Result<()> {
     println!("SQLite journal mode: WAL");
     println!("Virtual cutter driver: READY");
     println!("Fake plotter adapter: READY (writes command logs only)");
-    println!("Physical cutter output: DISABLED");
+    println!("Roland GS-24 adapter: available (`run --adapter roland-gs24`; first time, `test-cut`)");
     println!("Jobs: {total} total | {ready} ready | {failed} failed");
     Ok(())
 }
@@ -611,7 +636,7 @@ fn list_machines(connection: &Connection) -> Result<()> {
         let (id, name, driver, status) = row?;
         println!("{id} | {name} | {driver} | {status}");
     }
-    println!("Physical cutters: none (Roland GS-24 adapter not built yet)");
+    println!("Physical cutters: Roland GS-24 via `run --adapter roland-gs24` (USB, default {}). First time: `test-cut`.", roland::DEFAULT_DEVICE);
     Ok(())
 }
 
@@ -637,7 +662,8 @@ fn approve(connection: &mut Connection, job_id: &str, yes: bool) -> Result<()> {
     Ok(())
 }
 
-fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, step_delay_ms: u64) -> Result<()> {
+fn run_job(connection: &mut Connection, data_dir: &Path, job_id: &str, step_delay_ms: u64, adapter: Adapter, cutter: &CutterArgs) -> Result<()> {
+    let machine = if adapter == Adapter::RolandGs24 { "Roland GS-24" } else { "fake plotter" };
     let job = load_job(connection, job_id)?;
     let state = current_state(connection, job_id)?;
     if state != "operator_approved" {
@@ -652,14 +678,24 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
         }
     };
     let plan = motion_plan(&job, &svg)?;
+    let roland_options = roland::Options { flip_feed: cutter.flip_feed, length_mm: plan.material_length_mm };
+    // Open the cutter before the job is marked running, so a missing cable
+    // leaves the job approved and ready to try again.
+    let mut device = match adapter {
+        Adapter::RolandGs24 => Some(std::io::BufWriter::new(roland::open_output(&cutter.device)?)),
+        Adapter::FakePlotter => None,
+    };
 
     let logs = data_dir.join("logs");
     fs::create_dir_all(&logs)?;
     let log_path = logs.join(format!("{job_id}-{}.log", Utc::now().format("%Y%m%dT%H%M%SZ")));
     let mut log = std::io::BufWriter::new(fs::File::create(&log_path)?);
 
-    update_state(connection, job_id, "running", "fake plotter run started")?;
-    println!("Running {job_id} on the fake plotter");
+    update_state(connection, job_id, "running", &format!("{machine} run started"))?;
+    println!("Running {job_id} on the {machine}");
+    if device.is_some() {
+        println!("Sending to {}. The cutter's PAUSE key stops the blade at once.", cutter.device.display());
+    }
     println!("Log: {}", log_path.display());
 
     let result = (|| -> Result<&'static str> {
@@ -668,8 +704,15 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
             force_grams: job.machine.settings.force_grams,
             blade_offset_mm: job.machine.settings.blade_offset_mm,
         };
-        for line in plotter::header(job_id, &settings, &plan) {
-            writeln!(log, "{line}")?;
+        for (index, line) in plotter::header(job_id, &settings, &plan).into_iter().enumerate() {
+            if index == 0 && device.is_some() {
+                writeln!(log, "# SignForge Roland GS-24 run. Device: {}{}. Speed and force from the cutter's panel.", cutter.device.display(), if cutter.flip_feed { " (flip feed)" } else { "" })?;
+            } else {
+                writeln!(log, "{line}")?;
+            }
+        }
+        if let Some(out) = device.as_mut() {
+            roland::write_all(out, &roland::start())?;
         }
         let steps = plotter::steps(&plan);
         let mut blade_down = false;
@@ -677,6 +720,9 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
         let check_every = if step_delay_ms > 0 { 1 } else { 50 };
         for (index, step) in steps.iter().enumerate() {
             if index % check_every == 0 {
+                if let Some(out) = device.as_mut() {
+                    out.flush()?;
+                }
                 match current_state(connection, job_id)?.as_str() {
                     "running" => {}
                     "canceled" => {
@@ -685,6 +731,10 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
                         }
                         writeln!(log, "# CANCELED by operator at step {index} of {}", steps.len())?;
                         writeln!(log, "END")?;
+                        if let Some(out) = device.as_mut() {
+                            roland::write_all(out, &roland::finish())?;
+                            out.flush()?;
+                        }
                         return Ok("canceled");
                     }
                     "paused" => {
@@ -693,6 +743,10 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
                         }
                         writeln!(log, "# PAUSED at step {index}")?;
                         log.flush()?;
+                        if let Some(out) = device.as_mut() {
+                            roland::write_all(out, "PU;")?;
+                            out.flush()?;
+                        }
                         println!("Paused. Waiting for resume or cancel...");
                         loop {
                             thread::sleep(Duration::from_millis(250));
@@ -702,6 +756,10 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
                                 "canceled" => {
                                     writeln!(log, "# CANCELED while paused")?;
                                     writeln!(log, "END")?;
+                                    if let Some(out) = device.as_mut() {
+                                        roland::write_all(out, &roland::finish())?;
+                                        out.flush()?;
+                                    }
                                     return Ok("canceled");
                                 }
                                 other => bail!("Job moved to unexpected state '{other}' while paused"),
@@ -711,6 +769,9 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
                         if blade_down {
                             writeln!(log, "{}", plotter::Step::Move(position).render())?;
                             writeln!(log, "BLADE_DOWN")?;
+                            if let Some(out) = device.as_mut() {
+                                roland::write_all(out, &roland::command(&plotter::Step::Move(position), &roland_options))?;
+                            }
                         }
                         println!("Resumed.");
                     }
@@ -718,6 +779,9 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
                 }
             }
             writeln!(log, "{}", step.render())?;
+            if let Some(out) = device.as_mut() {
+                roland::write_all(out, &roland::command(step, &roland_options))?;
+            }
             match step {
                 plotter::Step::BladeDown => blade_down = true,
                 plotter::Step::BladeUp => blade_down = false,
@@ -725,6 +789,9 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
             }
             if step_delay_ms > 0 {
                 log.flush()?;
+                if let Some(out) = device.as_mut() {
+                    out.flush()?;
+                }
                 thread::sleep(Duration::from_millis(step_delay_ms));
             }
         }
@@ -732,13 +799,17 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
             writeln!(log, "{line}")?;
         }
         log.flush()?;
+        if let Some(out) = device.as_mut() {
+            roland::write_all(out, &roland::finish())?;
+            out.flush()?;
+        }
         Ok("completed")
     })();
 
     log.flush().ok();
     match result {
         Ok("completed") => {
-            update_state(connection, job_id, "completed", &format!("fake plotter finished; log {}", log_path.display()))?;
+            update_state(connection, job_id, "completed", &format!("{machine} finished; log {}", log_path.display()))?;
             println!("Completed {job_id}: {} paths, {:.1} in cut", plan.paths.len(), plan.cut_mm / motion::MM_PER_INCH);
             Ok(())
         }
@@ -749,11 +820,46 @@ fn run_fake_plotter(connection: &mut Connection, data_dir: &Path, job_id: &str, 
         Err(error) => {
             let state = current_state(connection, job_id).unwrap_or_default();
             if state == "running" || state == "paused" {
-                update_state(connection, job_id, "failed", &format!("fake plotter error: {error:#}"))?;
+                if let Some(out) = device.as_mut() {
+                    // Best effort: lift the blade if the cutter can still hear us.
+                    let _ = roland::write_all(out, "PU;").and_then(|_| out.flush().map_err(Into::into));
+                }
+                update_state(connection, job_id, "failed", &format!("{machine} error: {error:#}"))?;
             }
             Err(error)
         }
     }
+}
+
+/// The first physical cut. Needs a person at the cutter with scrap vinyl loaded.
+fn test_cut(cutter: &CutterArgs, yes: bool) -> Result<()> {
+    let plan = roland::test_cut_plan();
+    let options = roland::Options { flip_feed: cutter.flip_feed, length_mm: plan.material_length_mm };
+    let program = roland::program(&plotter::steps(&plan), &options);
+    let to_file = !cutter.device.starts_with("/dev");
+    if !yes && !to_file {
+        println!("TEST CUT on {}: a 1 inch square, a triangle and an L, about 3.5 in wide and 1.2 in long.", cutter.device.display());
+        println!("Load SCRAP vinyl, set the origin and the blade force on the cutter's panel as you normally would.");
+        print!("Type CUT to start (anything else stops): ");
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().lock().read_line(&mut answer)?;
+        if answer.trim() != "CUT" {
+            bail!("Test cut not started.");
+        }
+    }
+    let mut out = roland::open_output(&cutter.device)?;
+    out.write_all(program.as_bytes())?;
+    out.flush()?;
+    if to_file {
+        println!("Wrote the test cut commands to {} ({} bytes). Nothing was cut.", cutter.device.display(), program.len());
+    } else {
+        println!("Sent. When it finishes, weed it and check:");
+        println!("  1. The square measures 1 inch on each side.");
+        println!("  2. Looking at the vinyl face up, the L has its foot to the RIGHT. If the foot points left, add --flip-feed from now on.");
+        println!("  3. The cuts go through the vinyl but only lightly mark the backing paper (adjust force on the panel).");
+    }
+    Ok(())
 }
 
 fn now() -> String { Utc::now().to_rfc3339() }

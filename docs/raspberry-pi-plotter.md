@@ -70,23 +70,65 @@ It writes `gs24-probe-<date>.txt` in the current folder. Send that file to Claud
 | Whether CUPS is involved | `lpstat -v`, whether CUPS is installed |
 | Kernel messages | `dmesg` lines about USB and `usblp` |
 
-## Step 3: the Roland adapter (Milestones 7, after the probe)
+## Step 3: the first test cut (Milestone 7, adapter built 2026-12-11)
 
-Written only once the probe confirms how the cutter connects. Expected shape:
+The `roland-gs24` adapter is built. It sends Roland CAMM-GL III mode 2 (HP-GL
+style) commands over USB, using the same motion plan as the simulator and the
+fake plotter. Pull the latest code on the Pi and rebuild first:
 
-- A `roland-gs24` adapter next to `fake-plotter`, using the same motion plan
-  the simulator and fake plotter use. The GS-24 is expected to take CAMM-GL III
-  (HP-GL style) commands; the probe and the Roland manual confirm this first.
-- `signforge-engine test-cut`: a small square and triangle on scrap vinyl. It
-  is the first physical command and needs the operator at the machine.
-- Speed and force come from the material settings. They are never guessed:
-  the first values are copied from the cutter's own panel.
-- Abort: Ctrl+C or `cancel` stops sending, lifts the blade and ends the job
-  safely. Everything is logged under the engine's `logs/` folder.
-- A udev rule so the engine runs as a normal user, not root.
+```bash
+cd ~/SignForge && git pull && cd engine && cargo build --release
+E=./target/release/signforge-engine
+ls /dev/usb/                     # the GS-24 normally shows up as lp0
+sudo usermod -aG lp $USER        # once; then log out and back in
+```
 
-The first real cut is a small square and triangle on scrap vinyl, with Marc at
-the machine.
+Optional, nothing moves: write the commands to a file and look at them.
+
+```bash
+$E test-cut --device ~/test-cut.plt && cat ~/test-cut.plt
+```
+
+The real test cut. Load **scrap** vinyl, set the origin and the blade force on
+the cutter's panel the way you normally do, then:
+
+```bash
+$E test-cut                      # asks you to type CUT
+```
+
+It cuts a 1 inch square, a triangle and an "L" (about 3.5 in wide, 1.2 in
+long). Weed it and check:
+
+1. The square is 1 inch on each side. If it is 4 times too big or too small,
+   set the cutter's COMMAND menu to CAMM-GL III mode 2 (or AUTO) and try again.
+2. With the vinyl face up, the L's foot points to the **right**. If it points
+   left, the cut is a mirror image: add `--flip-feed` to `test-cut` and to
+   every `run` from then on.
+3. The blade goes through the vinyl and only lightly marks the backing. Adjust
+   force on the panel, not in SignForge.
+
+Then a real job (from the Design Studio's "Download job", copied to the Pi):
+
+```bash
+$E import ~/my-sign.production-job.json
+$E validate MY-JOB-ID && $E simulate MY-JOB-ID
+$E approve MY-JOB-ID             # type the job ID with the vinyl loaded
+$E run MY-JOB-ID --adapter roland-gs24
+```
+
+What to know:
+
+- **Speed, force and blade offset come from the cutter's panel.** SignForge
+  sends no speed or force commands, so it never overrides what you set.
+- **Stopping:** the cutter's own PAUSE key stops the blade at once. From
+  another terminal, `$E pause MY-JOB-ID` or `$E cancel MY-JOB-ID` stops
+  SignForge sending; the cutter finishes the few commands it already has, then
+  lifts the blade.
+- When the job ends the blade lifts and returns to the origin; feed the vinyl
+  out from the panel as usual.
+- Every run is logged under `.signforge/logs/`.
+- Units are 0.025 mm per step (1 inch = 1016). Plan X (across the roll) is sent
+  as the cutter's Y, and plan Y (along the roll) as its X.
 
 ## Step 4: local screen on the Pi (Milestone 8)
 
@@ -107,9 +149,10 @@ backup.
 A `systemd` service that starts on boot, a dedicated `signforge` user, udev
 rules, log rotation, and an installer and uninstaller.
 
-## What Marc needs to do, in order
+## What Marc needs to do, in order (one visit, about 1.5 hours)
 
-1. Step 1 on the Pi (30 min). Tell Claude whether `cargo build` worked.
-2. Step 2 with the GS-24 plugged in and on (15 min). Paste the probe file.
-3. When the adapter is written: an hour at the GS-24 with scrap vinyl for the
-   first test cut.
+1. Step 1 on the Pi (30 min). If `cargo build` fails, paste the error to Claude.
+2. Step 2 with the GS-24 plugged in and on (15 min). Paste the probe file to
+   Claude (it helps if anything below misbehaves).
+3. Step 3: the test cut on scrap vinyl, then a small real job. Tell Claude the
+   three checks (square size, which way the L's foot points, cut depth).
