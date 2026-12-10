@@ -13,16 +13,16 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 **Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Marc ran the schema SQL in that project on 2026-12-10 (reported by Marc; Claude still cannot reach the project to verify). Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
 
-**Current focus:** finish items 1b–1d below, then sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
+**Current focus:** item 1c (Supabase URL settings), then item 1d: sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
 
 **Waiting on Marc** (most urgent first):
 
 | # | Task | Where | Time | Unblocks |
 | --- | --- | --- | --- | --- |
 | 1 | Optional: give Claude access to project `ebtfpimmkbcqjeyjjygj` (reconnect the Supabase connector with that project's organization, or transfer the project into the main organization). Lets Claude verify the schema, run Supabase's security advisors and apply future migrations itself. | Claude settings or Supabase dashboard | 5–10 min | Claude can manage the database directly |
-| 1b | Copy the project's publishable key (Project Settings → API Keys, starts with `sb_publishable_`) into Vercel as `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and set `NEXT_PUBLIC_SUPABASE_URL` to the project URL, then **redeploy** (the values are read at build time). See `apps/web/.env.example`. | Supabase + Vercel dashboards | 5 min | Login and the live Customers page switch on |
+| 1b | ~~Supabase values in Vercel~~ (done 2026-12-10, Production only; tick Preview too if branch previews should log in) | — | — | — |
 | 1c | In Supabase → Authentication → URL Configuration, set **Site URL** to the live SignForge address and add `https://<live address>/auth/confirm` to **Redirect URLs**. | Supabase dashboard | 3 min | Sign-up confirmation emails link back to SignForge |
-| 1d | Merge branch `claude/plan-progress-review-r4t5lx` into `main` (login and live Customers page) | GitHub | 5 min | Deploys the login |
+| 1d | After the production deploy of 2026-12-10 finishes: go to `/login`, create an account, confirm the email, create the shop and add a test customer. Report any error to Claude. | Phone or computer | 10 min | Confirms login and live data work end to end |
 | 2 | Open the live site (merged to `main` on 2026-12-10, so Vercel should have deployed it). Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
 | 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
 | 4 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
@@ -121,6 +121,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 ## Build log
 
+- **2026-12-10: login merged to `main`.** Supabase values set in Vercel (Production). Tests (31 web, 22 engine) and build passed before the merge.
 - **2026-12-10: schema applied.** Marc ran the migration and seed in the SQL Editor of `ebtfpimmkbcqjeyjjygj`.
 - **2026-12-10: login and live Customers page.** Supabase Auth with server actions, confirmation and sign-out routes, session proxy (Next.js 16 `proxy.js`), create-your-shop, customer list/search/add/status. Falls back to fictional sample data when Supabase is not configured. 7 new tests; browser-tested in both modes.
 - **2026-12-10: merged to `main`.** All work through the database schema is on `main`; tests (24 web, 22 engine) and the production build passed before the merge.
