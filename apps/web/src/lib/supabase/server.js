@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { createServerClient } from "@supabase/ssr";
 import { getSupabaseConfig } from "./config";
 
@@ -43,4 +44,19 @@ export async function getCurrentMembership(supabase, userId) {
     .maybeSingle();
   if (error) throw new Error(`Could not load your shop: ${error.message}`);
   return data?.organization ? { role: data.role, organization: data.organization } : null;
+}
+
+/**
+ * For pages that need a signed-in shop member. Returns null when Supabase is
+ * not configured (the page shows sample data). Otherwise redirects to login,
+ * or to the create-your-shop step on /customers, as needed.
+ */
+export async function getShopContext(returnTo) {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return null;
+  const user = await getCurrentUser(supabase);
+  if (!user) redirect(`/login?next=${encodeURIComponent(returnTo)}`);
+  const membership = await getCurrentMembership(supabase, user.id);
+  if (!membership) redirect("/customers");
+  return { supabase, user, membership, organizationId: membership.organization.id };
 }

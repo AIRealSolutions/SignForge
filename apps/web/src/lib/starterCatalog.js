@@ -1,0 +1,13 @@
+// Starter products a new shop can load with one click. Matches supabase/seed.sql.
+export const STARTER_CATALOG = [
+  { sku: "YS-1824-COR", name: "18 × 24 yard sign", category: "yard_sign", description: "4 mm corrugated plastic, double-sided, full color", width_inches: 24, height_inches: 18, material: "4mm coroplast", base_price: 32, setup_fee: 0, turnaround_days: 3 },
+  { sku: "YS-2436-COR", name: "24 × 36 yard sign", category: "yard_sign", description: "4 mm corrugated plastic, double-sided, full color", width_inches: 36, height_inches: 24, material: "4mm coroplast", base_price: 48, setup_fee: 0, turnaround_days: 3 },
+  { sku: "RD-0624-ALU", name: "6 × 24 name rider", category: "rider", description: "White aluminum with cut vinyl lettering", width_inches: 24, height_inches: 6, material: "0.040 aluminum", base_price: 24, setup_fee: 0, turnaround_days: 3 },
+  { sku: "RD-0624-COR", name: "6 × 24 status rider", category: "rider", description: "Corrugated plastic rider: Under Contract, Sold, Open House", width_inches: 24, height_inches: 6, material: "4mm coroplast", base_price: 12, setup_fee: 0, turnaround_days: 2 },
+  { sku: "DIR-1824-OH", name: "Open house directional", category: "directional_sign", description: "Arrow directional with brokerage name and phone", width_inches: 24, height_inches: 18, material: "4mm coroplast", base_price: 28, setup_fee: 0, turnaround_days: 2 },
+  { sku: "HW-HSTAKE", name: "H-stake", category: "hardware", description: "Heavy-duty galvanized wire stake", width_inches: null, height_inches: null, material: "galvanized steel", base_price: 6.5, setup_fee: 0, turnaround_days: 0 },
+  { sku: "DEC-CUT-SQFT", name: "Cut vinyl lettering (per sq ft)", category: "window_lettering", description: "Oracal 651 cut vinyl, weeded and masked", width_inches: null, height_inches: null, material: "Oracal 651", base_price: 9, setup_fee: 25, turnaround_days: 3 },
+  { sku: "VEH-DOOR-PAIR", name: "Vehicle door lettering (pair)", category: "vehicle_lettering", description: "Two-color cut vinyl for both doors", width_inches: 24, height_inches: 12, material: "Oracal 651", base_price: 145, setup_fee: 35, turnaround_days: 5 },
+  { sku: "MAG-1224", name: "12 × 24 vehicle magnet", category: "magnet", description: "30 mil magnet, full color, pair", width_inches: 24, height_inches: 12, material: "30 mil magnet", base_price: 65, setup_fee: 0, turnaround_days: 4 },
+  { sku: "BAN-0306", name: "3 × 6 ft banner", category: "banner", description: "13 oz vinyl, hemmed with grommets", width_inches: 72, height_inches: 36, material: "13oz vinyl", base_price: 75, setup_fee: 0, turnaround_days: 4 },
+];

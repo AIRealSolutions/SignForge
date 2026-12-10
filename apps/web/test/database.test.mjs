@@ -208,3 +208,40 @@ test("staff cannot delete production jobs; owners can", async () => {
   const deletedByOwner = await as(ALICE, () => db.query("delete from production_jobs where job_code = 'SF-TEST-0004'"));
   assert.equal(deletedByOwner.affectedRows, 1);
 });
+
+test("starter catalog inserts cleanly and loading it again skips duplicates", async () => {
+  const { STARTER_CATALOG } = await import("../src/lib/starterCatalog.js");
+  const columns = Object.keys(STARTER_CATALOG[0]);
+  const placeholders = columns.map((_, i) => `$${i + 2}`).join(", ");
+  await as(BOB, async () => {
+    for (let round = 0; round < 2; round += 1) {
+      for (const product of STARTER_CATALOG) {
+        await db.query(
+          `insert into products (organization_id, ${columns.join(", ")}) values ($1, ${placeholders})
+           on conflict (organization_id, sku) do nothing`,
+          [shopB, ...columns.map((c) => product[c])],
+        );
+      }
+    }
+    const { count } = await one("select count(*)::int as count from products where organization_id = $1", [shopB]);
+    assert.equal(count, STARTER_CATALOG.length);
+  });
+});
+
+test("a declined quote cannot be accepted, and moving it back to draft reopens it", async () => {
+  await as(ALICE, async () => {
+    const customer = (await one("select id from customers where name = 'Harbor Realty'")).id;
+    const quote = (await one("insert into quotes (organization_id, customer_id, title) values ($1, $2, 'Banner') returning id", [shopA, customer])).id;
+    await db.query("insert into quote_lines (organization_id, quote_id, description, quantity, unit_price) values ($1, $2, 'Banner', 1, 75)", [shopA, quote]);
+    await db.query("update quotes set status = 'declined' where id = $1", [quote]);
+    await assert.rejects(db.query("select accept_quote($1, 'Pat')", [quote]), /not open for acceptance/);
+    await assert.rejects(
+      db.query("insert into quote_lines (organization_id, quote_id, description, quantity, unit_price) values ($1, $2, 'More', 1, 1)", [shopA, quote]),
+      /can no longer change/,
+    );
+    await db.query("update quotes set status = 'draft' where id = $1", [quote]);
+    const order = await one("select accept_quote($1, 'Pat', 0) as id", [quote]);
+    const { deposit_required: deposit } = await one("select deposit_required::text from orders where id = $1", [order.id]);
+    assert.equal(deposit, "0.00");
+  });
+});
