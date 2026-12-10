@@ -1,6 +1,6 @@
 # SignForge Progress
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 This file tracks what is actually in the repository against the two planning documents:
 
@@ -11,7 +11,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 ## For the schedule agent
 
-**Current state:** The build is **paused, waiting on Marc's Supabase decision** (item 1 below). Everything that could be built without a live database is done and tested: engine v0.3, Design Studio production export, and the MVP 1 database schema.
+**Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. The build is **paused until Claude can reach that project** (item 1 below). Everything that could be built without a live database is done and tested: engine v0.3, Design Studio production export, and the MVP 1 database schema.
 
 **Current focus once unblocked:** apply the schema to Supabase, then replace the static Customers and Quotes pages with live data.
 
@@ -19,7 +19,8 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 | # | Task | Where | Time | Unblocks |
 | --- | --- | --- | --- | --- |
-| 1 | **Choose the Supabase project for SignForge.** Recommended: create a new project named "SignForge" (may add cost on a paid plan). The alternative is reusing the existing "AIrealsolutions.com" project, but its tables would mix with that site's. Tell Claude which one; Claude will apply the migration. | Supabase dashboard or tell Claude | 5–10 min | Live data, login, everything in MVP 1 |
+| 1 | **Give Claude access to Supabase project `ebtfpimmkbcqjeyjjygj`.** Claude's Supabase connection can't see it (permission denied; it is probably in a different Supabase organization). Either reconnect the Supabase connector in Claude settings and include that project's organization, **or** paste `supabase/migrations/20261209000000_mvp1_core.sql` into that project's SQL Editor and run it, then tell Claude. | Claude settings or Supabase dashboard | 5–10 min | Live data, login, everything in MVP 1 |
+| 1b | Copy the project's publishable key (Project Settings → API Keys, starts with `sb_publishable_`) into Vercel as `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and set `NEXT_PUBLIC_SUPABASE_URL` to the project URL. See `apps/web/.env.example`. | Supabase + Vercel dashboards | 5 min | Login page can talk to Supabase |
 | 2 | Review and merge branch `claude/plan-progress-review-r4t5lx` into `main` on GitHub (10 commits: fixes, engine v0.3, production export, database schema) | Computer | 15 min | Vercel deploys the new Design Studio export and the nav fix |
 | 3 | After the merge, open the live site. Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
 | 4 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
@@ -107,7 +108,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 ## Next steps (in order)
 
-1. **Apply the schema** to the Supabase project Marc chooses (blocked on Waiting on Marc #1). Run Supabase's security advisors afterwards.
+1. **Apply the schema** to project `ebtfpimmkbcqjeyjjygj` (blocked on Waiting on Marc #1). Run Supabase's security advisors afterwards.
 2. **Login and organization setup:** Supabase Auth sign-in page, create-your-shop flow, Vercel environment variables.
 3. **Customers and Quotes pages on live data:** list, create and edit customers; build quotes from the catalog; accept a quote into an order.
 4. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
@@ -116,6 +117,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 ## Build log
 
+- **2026-12-10: Supabase project chosen** (`ebtfpimmkbcqjeyjjygj`). Not reachable from Claude's session yet, so the schema is not applied. Added `apps/web/.env.example`.
 - **2026-12-09: database schema.** Supabase migration for MVP 1 with RLS, `accept_quote()`, proof and production guards, and an audit log. Demo seed catalog. 10 database tests run in PGlite. Not yet applied to a project.
 - **2026-12-09: Design Studio production export.** Text outlined with opentype.js and bundled OFL fonts (Archivo Black, Arimo, Anton, Gelasio replace Arial Black, Arial, Impact, Georgia). Per-color cut SVG, SHA-256, approval capture, hand-off to the Virtual Cutter (now with checksum check and curve support). Browser-tested end to end. Engine accepts the schema's `local_path` source kind.
 - **2026-12-09: engine v0.3.** State transitions, SVG motion planner, `inspect`, `machines`, `approve`, fake plotter `run` with pause/resume/cancel. Sample job orientation set to `auto` (24-inch art plus weed border does not fit a 24-inch roll as designed).
