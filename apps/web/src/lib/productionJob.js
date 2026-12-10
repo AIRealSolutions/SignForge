@@ -8,12 +8,15 @@
 // This keeps the artwork inside what engine/src/motion.rs accepts.
 
 import { sha256Hex } from "./cutGeometry.js";
+import { pathAbsolute, subpathsToD } from "./paths.js";
 
 /** localStorage key used to hand a job from the Design Studio to the Virtual Cutter. */
 export const VIRTUAL_CUTTER_HANDOFF_KEY = "signforge-virtual-cutter-job";
 
+import { UNITS_PER_INCH } from "./units.js";
+
 /** SVG user units per inch, matching the Design Studio's existing SVG export. */
-export const UNITS_PER_INCH = 40;
+export { UNITS_PER_INCH };
 
 const round = (value) => {
   const fixed = value.toFixed(3);
@@ -77,7 +80,10 @@ export function buildCutSvg({ objects, product, color, fonts }) {
     const h = (object.height / 100) * height;
     const turn = rotator(cx, cy, object.rotation);
 
-    if (object.type === "text") {
+    if (object.type === "path") {
+      const d = subpathsToD(pathAbsolute(object, product));
+      if (d) paths.push(d);
+    } else if (object.type === "text") {
       if (!object.text?.trim()) continue;
       const font = fonts[object.fontFamily];
       if (!font) {

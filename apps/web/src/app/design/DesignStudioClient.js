@@ -28,6 +28,21 @@ import {
   scaleFontSize,
   undo,
 } from "../../lib/studio";
+import {
+  PEN_CLOSE_PIXELS,
+  booleanObjects,
+  convertToPath,
+  deleteNode,
+  insertNodeAfter,
+  moveHandle,
+  moveNode,
+  node as makeNode,
+  normalizePath,
+  pathObjectFromAbsolute,
+  scalePath,
+  subpathsToD,
+  toggleSmooth,
+} from "../../lib/paths";
 
 const PRODUCT_SIZES = {
   "18x24": { label: "18 × 24 Yard Sign", width: 24, height: 18 },
@@ -92,7 +107,12 @@ function NumberField({ label, value, onChange, step = 0.125, min, max }) {
 export default function DesignStudioClient() {
   const [history, setHistory] = useState(() => createHistory(initialObjects));
   const objects = history.present;
-  const [selectedId, setSelectedId] = useState("headline");
+  const [selectedIds, setSelectedIds] = useState(["headline"]);
+  const [tool, setTool] = useState("select");
+  const [editNodes, setEditNodes] = useState(false);
+  const [activeNode, setActiveNode] = useState(null);
+  const [penDraft, setPenDraft] = useState(null); // { nodes } in sign units
+  const [penHover, setPenHover] = useState(null);
   const [productKey, setProductKey] = useState("18x24");
   const [substrate, setSubstrate] = useState(SUBSTRATES[0].value);
   const [zoom, setZoom] = useState(100);
@@ -120,13 +140,17 @@ export default function DesignStudioClient() {
   const lastEdit = useRef({ key: null, at: 0 });
   const restored = useRef(false);
   const keyHandler = useRef(null);
+  const penDragging = useRef(false);
 
   const product = PRODUCT_SIZES[productKey];
   const W = product.width * UNITS_PER_INCH;
   const H = product.height * UNITS_PER_INCH;
   const R = Math.max(W, H) * 0.035; // ruler thickness in units
   const k = 1 / pxPerUnit; // units per screen pixel
+  const selectedId = selectedIds[selectedIds.length - 1] || null; // the last one clicked
   const selected = objects.find((object) => object.id === selectedId) || null;
+  const selectedObjects = objects.filter((object) => selectedIds.includes(object.id)); // bottom first
+  const nodeMode = editNodes && selected?.type === "path" && !selected.locked;
   const selectedBox = selected ? boxUnits(selected, product, measured[selected.id]) : null;
 
   const usedColors = [...new Set(objects.filter((object) => object.visible).map((object) => object.color))]
@@ -136,6 +160,19 @@ export default function DesignStudioClient() {
   const weedMargin = weedBorder ? 0.5 : 0;
 
   // ---- state changes -------------------------------------------------------
+
+  function setSelectedId(id) {
+    setSelectedIds(id ? [id] : []);
+    setActiveNode(null);
+    if (!id) setEditNodes(false);
+  }
+
+  function chooseTool(next) {
+    setTool(next);
+    setPenDraft(null);
+    setEditNodes(false);
+    setActiveNode(null);
+  }
 
   function setObjects(next, { coalesce } = {}) {
     const now = Date.now();
@@ -170,9 +207,114 @@ export default function DesignStudioClient() {
   }
 
   function deleteSelected() {
-    if (!selected) return;
-    setObjects((current) => current.filter((object) => object.id !== selected.id));
+    if (nodeMode && activeNode) {
+      deleteActiveNode();
+      return;
+    }
+    if (!selectedIds.length) return;
+    setObjects((current) => current.filter((object) => !selectedIds.includes(object.id)));
     setSelectedId(null);
+  }
+
+  // ---- paths: pen, nodes, convert, combine ---------------------------------
+
+  function replaceObject(id, fn) {
+    setObjects((current) => current.map((object) => object.id === id ? fn(object) : object));
+  }
+
+  function editActiveNode(fn) {
+    if (!nodeMode || !activeNode) return;
+    replaceObject(selected.id, (object) => normalizePath(fn(object, activeNode), product));
+  }
+
+  function deleteActiveNode() {
+    const next = deleteNode(selected, activeNode);
+    if (!next) {
+      setObjects((current) => current.filter((object) => object.id !== selected.id));
+      setSelectedId(null);
+      flash("Path deleted (it had too few nodes left)");
+      return;
+    }
+    replaceObject(selected.id, () => normalizePath(next, product));
+    setActiveNode(null);
+  }
+
+  function finishPen(closed) {
+    const nodes = (penDraft?.nodes || []).filter((n, i, list) => i === 0 || Math.hypot(n.x - list[i - 1].x, n.y - list[i - 1].y) > 1);
+    setPenDraft(null);
+    if (nodes.length < 2 || (closed && nodes.length < 3)) {
+      flash("A path needs at least two points (three to close it)");
+      return;
+    }
+    const object = pathObjectFromAbsolute([{ closed, nodes }], product, { id: `path-${Date.now()}`, name: closed ? "Drawn shape" : "Drawn line", color: "#ffffff" });
+    addObject(object);
+    setTool("select");
+    flash(closed ? "Shape closed. Double-click it to edit its nodes." : "Line finished. Open lines cut as a single stroke.");
+  }
+
+  function penPoint(event) {
+    const point = svgPoint(event);
+    if (!point) return null;
+    if (!snap || event.altKey) return point;
+    const step = 0.25 * UNITS_PER_INCH;
+    return { x: Math.round(point.x / step) * step, y: Math.round(point.y / step) * step };
+  }
+
+  function onPenDown(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const raw = svgPoint(event);
+    const point = penPoint(event);
+    if (!raw || !point) return;
+    const first = penDraft?.nodes[0];
+    if (first && penDraft.nodes.length >= 3 && Math.hypot(raw.x - first.x, raw.y - first.y) <= PEN_CLOSE_PIXELS * k) {
+      finishPen(true);
+      return;
+    }
+    setPenDraft((draft) => ({ nodes: [...(draft?.nodes || []), makeNode(point.x, point.y)] }));
+    penDragging.current = true;
+    svgRef.current?.setPointerCapture?.(event.pointerId);
+  }
+
+  async function convertSelected() {
+    if (!selected || selected.type === "path") return;
+    try {
+      const fonts = await loadFonts(selected.type === "text" ? [selected.fontFamily] : []);
+      const path = convertToPath(selected, product, fonts);
+      replaceObject(selected.id, () => path);
+      setEditNodes(true);
+      flash("Converted to curves. Drag the nodes to reshape.");
+    } catch (error) {
+      flash(`Could not convert: ${error.message}`);
+    }
+  }
+
+  async function combine(operation) {
+    const items = selectedObjects.filter((object) => object.visible);
+    if (items.length < 2) {
+      flash("Shift-click two or more visible objects first");
+      return;
+    }
+    try {
+      const fonts = await loadFonts(items.filter((object) => object.type === "text").map((object) => object.fontFamily));
+      const result = booleanObjects(items, operation, product, fonts);
+      if (!result) {
+        flash("Nothing left: those objects do not overlap");
+        return;
+      }
+      const created = { ...result, id: `path-${Date.now()}` };
+      const ids = new Set(items.map((object) => object.id));
+      setObjects((current) => {
+        const index = current.findIndex((object) => ids.has(object.id));
+        const rest = current.filter((object) => !ids.has(object.id));
+        rest.splice(index, 0, created);
+        return rest;
+      });
+      setSelectedId(created.id);
+      flash({ weld: "Welded into one shape", cutout: "Cut out of the bottom object", intersect: "Kept only the overlap" }[operation]);
+    } catch (error) {
+      flash(`Could not combine: ${error.message}`);
+    }
   }
 
   function align(how) {
@@ -209,9 +351,21 @@ export default function DesignStudioClient() {
   }
 
   function startInteraction(event, object, mode) {
+    if (tool === "pen") return;
     event.preventDefault();
     event.stopPropagation();
-    setSelectedId(object.id);
+    if (mode === "move" && event.shiftKey) {
+      setSelectedIds((ids) => ids.includes(object.id) ? ids.filter((id) => id !== object.id) : [...ids, object.id]);
+      setEditNodes(false);
+      return;
+    }
+    const inGroup = selectedIds.includes(object.id) && mode === "move";
+    const group = inGroup ? selectedIds : [object.id];
+    setSelectedIds(inGroup ? [...selectedIds.filter((id) => id !== object.id), object.id] : [object.id]);
+    if (!inGroup && object.id !== selectedId) {
+      setEditNodes(false);
+      setActiveNode(null);
+    }
     if (object.locked) return;
     const point = svgPoint(event);
     if (!point) return;
@@ -224,42 +378,89 @@ export default function DesignStudioClient() {
       center: { x: box.cx, y: box.cy },
       startFontSize: object.fontSize,
       startDistance: Math.hypot(point.x - box.cx, point.y - box.cy),
+      starts: Object.fromEntries(objects.filter((item) => group.includes(item.id) && !item.locked).map((item) => [item.id, { x: item.x, y: item.y }])),
     };
     svgRef.current?.setPointerCapture?.(event.pointerId);
+  }
+
+  function startNodeInteraction(event, ref, which) {
+    event.preventDefault();
+    event.stopPropagation();
+    setActiveNode(ref);
+    interaction.current = { mode: which === "node" ? "node" : "handle", which, id: selected.id, ref, moved: false };
+    svgRef.current?.setPointerCapture?.(event.pointerId);
+  }
+
+  function toLocal(point, object) {
+    const box = boxUnits(object, product);
+    const r = ((object.rotation || 0) * Math.PI) / 180;
+    const dx = point.x - box.cx;
+    const dy = point.y - box.cy;
+    return { x: dx * Math.cos(r) + dy * Math.sin(r), y: -dx * Math.sin(r) + dy * Math.cos(r) };
   }
 
   function onPointerMove(event) {
     const point = svgPoint(event);
     if (!point) return;
     setCursor(point.x >= 0 && point.y >= 0 && point.x <= W && point.y <= H ? point : null);
+    if (tool === "pen") {
+      setPenHover(penPoint(event));
+      if (penDragging.current && penDraft?.nodes.length) {
+        // Dragging after a click pulls out curve handles.
+        setPenDraft((draft) => {
+          const nodes = [...draft.nodes];
+          const last = nodes[nodes.length - 1];
+          if (Math.hypot(point.x - last.x, point.y - last.y) < 3 * k) return draft;
+          nodes[nodes.length - 1] = { ...last, smooth: true, out: { x: point.x, y: point.y }, in: { x: 2 * last.x - point.x, y: 2 * last.y - point.y } };
+          return { nodes };
+        });
+      }
+      return;
+    }
     const active = interaction.current;
     if (!active) return;
     const object = objects.find((item) => item.id === active.id);
     if (!object) return;
 
-    let patch;
+    let update; // item => new item, for every object it applies to
     if (active.mode === "move") {
       const result = movePatch(product, { x: point.x - active.offset.x, y: point.y - active.offset.y }, { snap: snap && !event.altKey });
-      patch = result.patch;
       setGuides(result.guides);
+      const start = active.starts[active.id] || { x: object.x, y: object.y };
+      const dx = result.patch.x - start.x;
+      const dy = result.patch.y - start.y;
+      update = (item) => {
+        const from = active.starts[item.id];
+        return from ? { ...item, x: clamp(from.x + dx, 0, 100), y: clamp(from.y + dy, 0, 100) } : item;
+      };
     } else if (active.mode === "resize") {
-      patch = object.type === "text"
-        ? { fontSize: scaleFontSize(active.startFontSize, active.startDistance, Math.hypot(point.x - active.center.x, point.y - active.center.y)) }
-        : resizeShapePatch(object, product, point, { keepAspect: event.shiftKey });
+      let next;
+      if (object.type === "text") next = { ...object, fontSize: scaleFontSize(active.startFontSize, active.startDistance, Math.hypot(point.x - active.center.x, point.y - active.center.y)) };
+      else if (object.type === "path") next = scalePath(object, resizeShapePatch(object, product, point, { keepAspect: event.shiftKey }));
+      else next = { ...object, ...resizeShapePatch(object, product, point, { keepAspect: event.shiftKey }) };
+      update = (item) => item.id === active.id ? next : item;
+    } else if (active.mode === "node" || active.mode === "handle") {
+      const target = active.mode === "node" && snap && !event.altKey ? penPoint(event) : point;
+      const local = toLocal(target, object);
+      const edited = active.mode === "node" ? moveNode(object, active.ref, local) : moveHandle(object, active.ref, active.which, local);
+      const next = normalizePath(edited, product);
+      update = (item) => item.id === active.id ? next : item;
     } else {
-      patch = { rotation: rotationFromPointer(active.center, point, { snapDegrees: event.shiftKey ? 15 : 0 }) };
+      const rotation = rotationFromPointer(active.center, point, { snapDegrees: event.shiftKey ? 15 : 0 });
+      update = (item) => item.id === active.id ? { ...item, rotation } : item;
     }
 
     const first = !active.moved;
     active.moved = true;
     setHistory((current) => {
       const base = first ? checkpoint(current) : current;
-      return replacePresent(base, base.present.map((item) => item.id === active.id ? { ...item, ...patch } : item));
+      return replacePresent(base, base.present.map(update));
     });
   }
 
   function endInteraction() {
     interaction.current = null;
+    penDragging.current = false;
     lastEdit.current = { key: null, at: 0 };
     setGuides({ vertical: false, horizontal: false });
   }
@@ -331,10 +532,15 @@ export default function DesignStudioClient() {
     const mod = event.ctrlKey || event.metaKey;
     const step = event.shiftKey ? BIG_NUDGE_INCHES : NUDGE_INCHES;
     const key = event.key.toLowerCase();
+    if (event.key === "Enter" && penDraft) { event.preventDefault(); finishPen(false); return; }
+    if (event.key === "Escape" && penDraft) { setPenDraft(null); return; }
+    if (event.key === "Escape" && nodeMode) { setEditNodes(false); setActiveNode(null); return; }
+    if (!mod && key === "p") { chooseTool("pen"); return; }
+    if (!mod && key === "v") { chooseTool("select"); return; }
     if (mod && key === "z") { event.preventDefault(); if (event.shiftKey) doRedo(); else doUndo(); }
     else if (mod && key === "y") { event.preventDefault(); doRedo(); }
     else if (mod && key === "d") { event.preventDefault(); duplicateSelected(); }
-    else if (event.key === "Delete" || event.key === "Backspace") { if (selected) { event.preventDefault(); deleteSelected(); } }
+    else if (event.key === "Delete" || event.key === "Backspace") { if (selectedIds.length) { event.preventDefault(); deleteSelected(); } }
     else if (event.key === "Escape") setSelectedId(null);
     else if (event.key === "ArrowLeft") { event.preventDefault(); nudge(-step, 0); }
     else if (event.key === "ArrowRight") { event.preventDefault(); nudge(step, 0); }
@@ -391,6 +597,7 @@ export default function DesignStudioClient() {
         const text = object.text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
         return `<text x="${fmt(box.cx, 3)}" y="${fmt(box.cy, 3)}" fill="${object.color}" font-family="${object.fontFamily}" font-size="${object.fontSize}" text-anchor="middle" dominant-baseline="central" transform="${rotation}">${text}</text>`;
       }
+      if (object.type === "path") return `<path d="${subpathsToD(object.subpaths)}" fill="${object.subpaths.every((subpath) => subpath.closed) ? object.color : "none"}" stroke="${object.subpaths.some((subpath) => !subpath.closed) ? object.color : "none"}" fill-rule="evenodd" transform="translate(${fmt(box.cx, 3)} ${fmt(box.cy, 3)}) rotate(${object.rotation || 0})"/>`;
       if (object.shape === "arrow") return `<polygon points="${arrowPoints(box)}" fill="${object.color}" transform="${rotation}"/>`;
       return `<rect x="${fmt(box.cx - box.w / 2, 3)}" y="${fmt(box.cy - box.h / 2, 3)}" width="${fmt(box.w, 3)}" height="${fmt(box.h, 3)}" fill="${object.color}" transform="${rotation}"/>`;
     }).join("\n");
@@ -461,6 +668,19 @@ export default function DesignStudioClient() {
     const transform = object.rotation ? `rotate(${object.rotation} ${box.cx} ${box.cy})` : undefined;
     const onPointerDown = (event) => startInteraction(event, object, "move");
     const cursorStyle = { cursor: object.locked ? "default" : "move" };
+    if (object.type === "path") {
+      const closed = object.subpaths.filter((subpath) => subpath.closed);
+      const open = object.subpaths.filter((subpath) => !subpath.closed);
+      return (
+        <g key={object.id} transform={`translate(${box.cx} ${box.cy}) rotate(${object.rotation || 0})`} onPointerDown={onPointerDown} onDoubleClick={() => { if (!object.locked) { setSelectedId(object.id); setEditNodes(true); } }} style={cursorStyle} data-object-id={object.id}>
+          {closed.length > 0 && <path d={subpathsToD(closed)} fill={object.color} fillRule="evenodd" />}
+          {open.length > 0 && <>
+            <path d={subpathsToD(open)} fill="none" stroke="transparent" strokeWidth={14} vectorEffect="non-scaling-stroke" pointerEvents="stroke" />
+            <path d={subpathsToD(open)} fill="none" stroke={object.color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          </>}
+        </g>
+      );
+    }
     if (object.type === "text") {
       return (
         <g key={object.id} transform={transform} onPointerDown={onPointerDown} style={cursorStyle} data-object-id={object.id}>
@@ -488,8 +708,54 @@ export default function DesignStudioClient() {
     );
   }
 
+  function renderNodes() {
+    if (!nodeMode) return null;
+    const box = boxUnits(selected, product);
+    const nodeCount = selected.subpaths.reduce((sum, subpath) => sum + subpath.nodes.length, 0);
+    const size = (nodeCount > 60 ? 5 : 8) * k; // smaller squares on busy outlines such as converted text
+    return (
+      <g transform={`translate(${box.cx} ${box.cy}) rotate(${selected.rotation || 0})`} className="nodeOverlay">
+        <path d={subpathsToD(selected.subpaths)} fill="none" stroke="#60a5fa" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+        {selected.subpaths.map((subpath, s) => subpath.nodes.map((n, i) => {
+          const active = activeNode && activeNode.subpath === s && activeNode.index === i;
+          return (
+            <g key={`${s}-${i}`}>
+              {active && ["in", "out"].map((which) => n[which] && (
+                <g key={which}>
+                  <line x1={n.x} y1={n.y} x2={n[which].x} y2={n[which].y} stroke="#f59e0b" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+                  <circle cx={n[which].x} cy={n[which].y} r={4.5 * k} fill="#f59e0b" stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" style={{ cursor: "pointer" }} onPointerDown={(event) => startNodeInteraction(event, { subpath: s, index: i }, which)} data-handle={`node-${which}`} />
+                </g>
+              ))}
+              <rect x={n.x - size / 2} y={n.y - size / 2} width={size} height={size} fill={active ? "#f59e0b" : "#fff"} stroke="#2563eb" strokeWidth={1.5} vectorEffect="non-scaling-stroke" transform={n.smooth ? `rotate(45 ${n.x} ${n.y})` : undefined} style={{ cursor: "move" }} onPointerDown={(event) => startNodeInteraction(event, { subpath: s, index: i }, "node")} data-node={`${s}-${i}`} />
+            </g>
+          );
+        }))}
+      </g>
+    );
+  }
+
+  function renderPenDraft() {
+    if (tool !== "pen") return null;
+    const nodes = penDraft?.nodes || [];
+    const last = nodes[nodes.length - 1];
+    const first = nodes[0];
+    const nearFirst = first && penHover && nodes.length >= 3 && Math.hypot(penHover.x - first.x, penHover.y - first.y) <= PEN_CLOSE_PIXELS * k;
+    return (
+      <g className="penDraft">
+        <rect x={0} y={0} width={W} height={H} fill="transparent" style={{ cursor: "crosshair" }} onPointerDown={onPenDown} onDoubleClick={() => finishPen(false)} data-pen-surface="true" />
+        {nodes.length > 1 && <path d={subpathsToD([{ closed: false, nodes }])} fill="none" stroke="#60a5fa" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none" />}
+        {last && penHover && !penDragging.current && <line x1={last.x} y1={last.y} x2={penHover.x} y2={penHover.y} stroke="#60a5fa" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" pointerEvents="none" />}
+        {nodes.map((n, i) => <rect key={i} x={n.x - 4 * k} y={n.y - 4 * k} width={8 * k} height={8 * k} fill={i === 0 && nearFirst ? "#f59e0b" : "#fff"} stroke="#2563eb" vectorEffect="non-scaling-stroke" pointerEvents="none" />)}
+      </g>
+    );
+  }
+
   function renderSelection() {
-    if (!selected?.visible || !selectedBox) return null;
+    const extras = selectedObjects.filter((object) => object.id !== selectedId && object.visible).map((object) => {
+      const box = boxUnits(object, product, measured[object.id]);
+      return <rect key={object.id} x={box.cx - box.w / 2} y={box.cy - box.h / 2} width={box.w} height={box.h} fill="none" stroke="#60a5fa" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" pointerEvents="none" transform={object.rotation ? `rotate(${object.rotation} ${box.cx} ${box.cy})` : undefined} />;
+    });
+    if (!selected?.visible || !selectedBox) return extras;
     const { cx, cy, w, h } = selectedBox;
     const pad = 4 * k;
     const left = cx - w / 2 - pad;
@@ -499,8 +765,9 @@ export default function DesignStudioClient() {
     const size = 10 * k;
     const transform = selected.rotation ? `rotate(${selected.rotation} ${cx} ${cy})` : undefined;
     const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+    if (nodeMode) return extras;
     return (
-      <g transform={transform} className="selectionOverlay">
+      <>{extras}<g transform={transform} className="selectionOverlay">
         <rect x={left} y={top} width={right - left} height={bottom - top} fill="none" stroke="#60a5fa" strokeWidth={1.5} strokeDasharray={selected.locked ? "6 4" : undefined} vectorEffect="non-scaling-stroke" pointerEvents="none" />
         {!selected.locked && <>
           {corners.map(([x, y], index) => (
@@ -509,7 +776,7 @@ export default function DesignStudioClient() {
           <line x1={cx} y1={top} x2={cx} y2={top - 22 * k} stroke="#60a5fa" strokeWidth={1.5} vectorEffect="non-scaling-stroke" pointerEvents="none" />
           <circle cx={cx} cy={top - 22 * k} r={6 * k} fill="#fff" stroke="#2563eb" strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ cursor: "grab" }} onPointerDown={(event) => startInteraction(event, selected, "rotate")} data-handle="rotate" />
         </>}
-      </g>
+      </g></>
     );
   }
 
@@ -570,11 +837,13 @@ export default function DesignStudioClient() {
 
       <section className="studioShell phaseOneStudio">
         <aside className="toolRail" aria-label="Design tools">
+          <button aria-pressed={tool === "select"} className={`toolButton ${tool === "select" ? "active" : ""}`} onClick={() => chooseTool("select")} title="V" type="button"><span>↖</span>Select</button>
+          <button aria-pressed={tool === "pen"} className={`toolButton ${tool === "pen" ? "active" : ""}`} onClick={() => chooseTool("pen")} title="P" type="button"><span>✒</span>Pen</button>
           <button className="toolButton" onClick={addText} type="button"><span>T</span>Text</button>
           <button className="toolButton" onClick={() => addShape("rectangle")} type="button"><span>▭</span>Rectangle</button>
           <button className="toolButton" onClick={() => addShape("arrow")} type="button"><span>➜</span>Arrow</button>
           <button className="toolButton" disabled={!selected} onClick={duplicateSelected} title="Ctrl+D" type="button"><span>⧉</span>Duplicate</button>
-          <button className="toolButton dangerTool" disabled={!selected} onClick={deleteSelected} title="Delete" type="button"><span>×</span>Delete</button>
+          <button className="toolButton dangerTool" disabled={!selectedIds.length} onClick={deleteSelected} title="Delete" type="button"><span>×</span>Delete</button>
           <button className="toolButton" disabled={!history.past.length} onClick={doUndo} title="Ctrl+Z" type="button"><span>↶</span>Undo</button>
           <button className="toolButton" disabled={!history.future.length} onClick={doRedo} title="Ctrl+Shift+Z" type="button"><span>↷</span>Redo</button>
         </aside>
@@ -628,6 +897,8 @@ export default function DesignStudioClient() {
                 {guides.vertical && <line x1={W / 2} y1={0} x2={W / 2} y2={H} stroke="#ec4899" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />}
                 {guides.horizontal && <line x1={0} y1={H / 2} x2={W} y2={H / 2} stroke="#ec4899" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />}
                 {renderSelection()}
+                {renderNodes()}
+                {renderPenDraft()}
               </g>
             </svg>
           </div>
@@ -641,6 +912,25 @@ export default function DesignStudioClient() {
         </section>
 
         <aside className="propertiesPanel">
+          {tool === "pen" && <section className="pathTools">
+            <div className="panelHeading small"><div><p className="eyebrow">Pen tool</p><h2>Drawing</h2></div></div>
+            <p className="formNote">Click to place corner points. Click and drag to make a curve. Click the first point to close the shape, or press Enter (or double-click) to finish an open line. Esc cancels.</p>
+            {penDraft && <div className="buttonGrid four">
+              <button disabled={penDraft.nodes.length < 3} onClick={() => finishPen(true)} type="button">Close shape</button>
+              <button disabled={penDraft.nodes.length < 2} onClick={() => finishPen(false)} type="button">Finish line</button>
+            </div>}
+          </section>}
+
+          {selectedObjects.length >= 2 && <section className="pathTools">
+            <div className="panelHeading small"><div><p className="eyebrow">{selectedObjects.length} objects selected</p><h2>Combine</h2></div></div>
+            <div className="buttonGrid">
+              <button onClick={() => combine("weld")} title="Join into one outline" type="button">Weld</button>
+              <button onClick={() => combine("cutout")} title="Cut the upper objects out of the bottom one" type="button">Cut out</button>
+              <button onClick={() => combine("intersect")} title="Keep only where they overlap" type="button">Overlap</button>
+            </div>
+            <p className="formNote">Weld joins overlapping letters and shapes into one cut line. Cut out removes the upper objects from the bottom one. The result takes the bottom object&apos;s color. Undo brings the originals back.</p>
+          </section>}
+
           <section>
             <div className="panelHeading small"><div><p className="eyebrow">Selected object</p><h2>{selected?.name || "Nothing selected"}</h2></div></div>
             {selected ? <div className="propertyForm">
@@ -656,9 +946,22 @@ export default function DesignStudioClient() {
               {selected.type === "text"
                 ? <p className="formNote">Size on the sign: {selectedBox ? `${toInches(selectedBox.w).toFixed(2)} × ${toInches(selectedBox.h).toFixed(2)} in` : "measuring…"} (letter box). Drag a corner to scale.</p>
                 : <div className="twoFieldGrid">
-                  <NumberField label="Width (in)" min={0.25} max={product.width * 2} value={(selected.width / 100) * product.width} onChange={(value) => updateObject(selected.id, { width: fmt((value / product.width) * 100, 3) }, "width")} />
-                  <NumberField label="Height (in)" min={0.25} max={product.height * 2} value={(selected.height / 100) * product.height} onChange={(value) => updateObject(selected.id, { height: fmt((value / product.height) * 100, 3) }, "height")} />
+                  <NumberField label="Width (in)" min={0.25} max={product.width * 2} value={(selected.width / 100) * product.width} onChange={(value) => selected.type === "path" ? replaceObject(selected.id, (object) => scalePath(object, { width: (value / product.width) * 100, height: object.height })) : updateObject(selected.id, { width: fmt((value / product.width) * 100, 3) }, "width")} />
+                  <NumberField label="Height (in)" min={0.25} max={product.height * 2} value={(selected.height / 100) * product.height} onChange={(value) => selected.type === "path" ? replaceObject(selected.id, (object) => scalePath(object, { width: object.width, height: (value / product.height) * 100 })) : updateObject(selected.id, { height: fmt((value / product.height) * 100, 3) }, "height")} />
                 </div>}
+              {selected.type === "path"
+                ? <div className="pathTools">
+                  <button aria-pressed={nodeMode} className={`button ${nodeMode ? "primary" : "secondary"} smallButton`} disabled={selected.locked} onClick={() => { setEditNodes((value) => !value); setActiveNode(null); }} type="button">{nodeMode ? "Done editing nodes" : "Edit nodes"}</button>
+                  {nodeMode && <>
+                    <p className="formNote">{activeNode ? "Drag the node or its orange handles. Delete removes the node." : "Click a node to select it. Square = corner, diamond = smooth."}</p>
+                    <div className="buttonGrid">
+                      <button disabled={!activeNode} onClick={() => editActiveNode(toggleSmooth)} type="button">{activeNode && selected.subpaths[activeNode.subpath]?.nodes[activeNode.index]?.smooth ? "Make corner" : "Make smooth"}</button>
+                      <button disabled={!activeNode} onClick={() => editActiveNode(insertNodeAfter)} type="button">Add node</button>
+                      <button disabled={!activeNode} onClick={deleteActiveNode} type="button">Delete node</button>
+                    </div>
+                  </>}
+                </div>
+                : <button className="button secondary smallButton" disabled={selected.locked} onClick={convertSelected} title="Turn into an editable outline" type="button">Convert to curves</button>}
               <NumberField label="Rotation (°)" min={-180} max={180} step={1} value={selected.rotation || 0} onChange={(value) => updateObject(selected.id, { rotation: value }, "rotation")} />
               <label className="fieldLabel">Vinyl color
                 <div className="swatchRow" role="radiogroup" aria-label="Vinyl color">
@@ -685,11 +988,11 @@ export default function DesignStudioClient() {
             <div className="panelHeading small"><div><p className="eyebrow">Artwork</p><h2>Layers</h2></div></div>
             <div className="layerList">
               {[...objects].reverse().map((object) => (
-                <div className={`layerItem layerButton ${selectedId === object.id ? "selectedLayer" : ""}`} key={object.id}>
+                <div className={`layerItem layerButton ${selectedIds.includes(object.id) ? "selectedLayer" : ""}`} key={object.id}>
                   <button aria-label={object.visible ? `Hide ${object.name}` : `Show ${object.name}`} className="iconButton" onClick={() => updateObject(object.id, { visible: !object.visible })} type="button">{object.visible ? "◉" : "○"}</button>
-                  <button className="layerName" onClick={() => setSelectedId(object.id)} type="button">
+                  <button className="layerName" onClick={(event) => event.shiftKey ? setSelectedIds((ids) => ids.includes(object.id) ? ids.filter((id) => id !== object.id) : [...ids, object.id]) : setSelectedId(object.id)} type="button">
                     <i className="layerSwatch" style={{ background: object.color }} />
-                    <span><strong>{object.name}</strong><small>{object.type === "text" ? "text" : object.shape}</small></span>
+                    <span><strong>{object.name}</strong><small>{object.type === "shape" ? object.shape : object.type}</small></span>
                   </button>
                   <button aria-label={object.locked ? `Unlock ${object.name}` : `Lock ${object.name}`} className="iconButton" onClick={() => updateObject(object.id, { locked: !object.locked })} title={object.locked ? "Locked" : "Unlocked"} type="button">{object.locked ? "🔒" : "🔓"}</button>
                 </div>
@@ -743,6 +1046,9 @@ export default function DesignStudioClient() {
               <li><kbd>[</kbd> <kbd>]</kbd> back / forward</li>
               <li><kbd>Shift</kbd> drag: keep shape proportions, rotate in 15° steps</li>
               <li><kbd>Alt</kbd> drag: move without snapping</li>
+              <li><kbd>P</kbd> pen · <kbd>V</kbd> select · <kbd>Enter</kbd> finish line</li>
+              <li><kbd>Shift</kbd> click: select several (for Weld)</li>
+              <li>Double-click a path to edit its nodes</li>
             </ul>
           </section>
         </aside>

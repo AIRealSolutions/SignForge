@@ -39,16 +39,33 @@ Rules that apply to every phase:
 
 The core of a real sign design system.
 
-- Pen tool for lines and Bézier curves. Node editing: move, add and delete
-  nodes, corner versus smooth nodes, break and join paths.
+**Built 2026-12-10 (first half of D2):**
+
+- Pen tool (P): click for corner points, click-and-drag for curves, click the
+  first point to close a shape, Enter or double-click to finish an open line.
+  Snaps to the ¼-inch grid unless Alt is held.
+- Node editing (double-click a path, or "Edit nodes"): drag nodes and their
+  curve handles, make a node smooth or corner, add a node (keeps the curve
+  shape), delete a node.
+- Convert to curves: text and shapes become editable outlines. Letter shapes
+  cut exactly as before.
+- Multi-select with Shift-click (on the sign or in Layers); several objects
+  move together.
+- Weld, Cut out and Overlap (union, difference, intersection) using the
+  `polygon-clipping` library (MIT). Letter counters such as the inside of an O
+  stay holes. Curves are flattened to short straight segments, about every
+  0.05 in, which is finer than a vinyl blade can follow.
+- Path objects are part of the production export and run on the engine.
+
+**Still to do in D2:**
+
+- Break and join paths; join two open lines end to end.
+- Fit curves back onto welded outlines (fewer nodes).
 - More shapes: ellipse, rounded rectangle, polygon, star, and arrows in
   several styles.
-- Boolean operations: union (weld), subtract, intersect, exclude. Welding
-  overlapping script letters is a daily vinyl job.
 - Group and ungroup. Combine and break apart compound paths.
-- Multi-select (Shift-click and drag a selection box). Align and distribute
-  between objects, not only to the sign.
-- Convert text to curves on demand, then edit the letter shapes.
+- Drag a selection box to select. Align and distribute between objects, not
+  only to the sign.
 - Precise transforms: scale by percent, mirror horizontally or vertically,
   rotate about a chosen point.
 

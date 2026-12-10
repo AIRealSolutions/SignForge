@@ -5,7 +5,7 @@
 // export keep working. These helpers convert to SVG units (40 per inch) for
 // on-screen editing, which makes the preview the same size as the cut.
 
-import { UNITS_PER_INCH } from "./productionJob.js";
+import { UNITS_PER_INCH } from "./units.js";
 
 export { UNITS_PER_INCH };
 

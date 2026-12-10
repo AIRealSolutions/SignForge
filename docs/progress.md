@@ -13,7 +13,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 **Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Marc ran the schema SQL in that project on 2026-12-10 (reported by Marc; Claude still cannot reach the project to verify). Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
 
-**Built and waiting to be tried:** login, Customers, **Quotes** and the **new Design Studio canvas** (all merged to `main` on 2026-12-10). **Current focus:** item 1c (Supabase URL settings), then items 1d and 1e on the live site. **In parallel, for the cutter:** item 4 (put the engine on the Raspberry Pi and run the GS-24 probe). Plans: [`design-studio-plan.md`](design-studio-plan.md) (sign-design system, phases D1–D6) and [`raspberry-pi-plotter.md`](raspberry-pi-plotter.md) (Pi to GS-24).
+**Built and waiting to be tried:** login, Customers, **Quotes** and the **new Design Studio canvas** (all merged to `main` on 2026-12-10). **New on the branch, not merged yet:** Design Studio **pen tool, node editing, convert to curves and Weld / Cut out** (say "merge" to Claude to put it live). **Current focus:** item 1c (Supabase URL settings), then items 1d and 1e on the live site. **In parallel, for the cutter:** item 4 (put the engine on the Raspberry Pi and run the GS-24 probe). Plans: [`design-studio-plan.md`](design-studio-plan.md) (sign-design system, phases D1–D6) and [`raspberry-pi-plotter.md`](raspberry-pi-plotter.md) (Pi to GS-24).
 
 **Waiting on Marc** (most urgent first):
 
@@ -36,13 +36,13 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Web app shell (Next.js App Router) | 🟡 | Builds cleanly, and the navigation renders. Dependencies are pinned with a lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
 | Database schema (Supabase) | ✅ | MVP 1 migration and seed applied by Marc to project `ebtfpimmkbcqjeyjjygj` via the SQL Editor on 2026-12-10 (not verified by Claude). Tested locally in PGlite. |
 | Login (Supabase Auth) | 🟡 | Email/password sign-in and sign-up, email confirmation route, sign-out, header account menu, session-refresh proxy. Tested in the browser against an unreachable Supabase address only; **not yet tested against the real project**. |
-| Design Studio | 🟡 | **Phase D1 done** (see [`design-studio-plan.md`](design-studio-plan.md)): real-size SVG canvas with inch rulers, grid, snap and center guides, resize and rotate handles, inches in the properties, align, arrange, lock, undo/redo, keyboard shortcuts, 11 vinyl colors, sign blank colors, vinyl-by-color sizes, autosave. Plus **production-job export** (text outlined, one vinyl color per job, SHA-256, approval, hand-off to the Virtual Cutter). Next: D2 pen tool, node editing, weld. |
+| Design Studio | 🟡 | **Phase D1 done** (see [`design-studio-plan.md`](design-studio-plan.md)): real-size SVG canvas with inch rulers, grid, snap and center guides, resize and rotate handles, inches in the properties, align, arrange, lock, undo/redo, keyboard shortcuts, 11 vinyl colors, sign blank colors, vinyl-by-color sizes, autosave. Plus **production-job export** (text outlined, one vinyl color per job, SHA-256, approval, hand-off to the Virtual Cutter). **D2 first half built (branch):** pen tool, node editing, convert to curves, multi-select, Weld / Cut out / Overlap. Next: contour/outline (offset), then break/join paths. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
 | Production contract v0.1 | ✅ | JSON Schema, sample job, and schema tests (valid jobs pass, broken ones are rejected). |
 | Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
 | Roland GS-24 | ⬜ | Plan written for the Raspberry Pi ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)). Read-only probe script ready: `engine/tools/pi-probe.sh`. Waiting on Marc #4. |
-| Tests | ✅ | `npm test`: 54 web tests (including Design Studio geometry, snapping, undo) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
+| Tests | ✅ | `npm test`: 67 web tests (including Design Studio geometry, snapping, undo, paths, weld) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
 ## Web application: `apps/web`
@@ -118,13 +118,14 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 1. ~~Apply the schema~~ (Marc, 2026-12-10). Still to do: Supabase security advisors (needs Claude access, Waiting on Marc #1).
 2. ~~Login and create-your-shop~~ (built 2026-12-10; verify on the live site once Supabase is set up).
 3. ~~Quotes page on live data~~ (built 2026-12-10). Still to do: customer edit/delete, product catalog page, printable/emailable quote for customers.
-4. **Design Studio D2:** pen tool, node editing, weld, contour/outline ([`design-studio-plan.md`](design-studio-plan.md)).
+4. **Design Studio:** ~~pen tool, node editing, weld~~ (built 2026-12-10). Next: contour/outline (offset path), break/join paths ([`design-studio-plan.md`](design-studio-plan.md)).
 5. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
 6. **Production board:** Kanban of `production_jobs`; create jobs from approved proofs.
 7. Roland GS-24 adapter on the Raspberry Pi, as soon as the probe results come back ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)).
 
 ## Build log
 
+- **2026-12-10: Design Studio D2, first half (on the branch).** Pen tool with curves, node editing (move, handles, smooth/corner, add, delete), convert text and shapes to curves, Shift-click multi-select and group move, Weld / Cut out / Overlap with `polygon-clipping`. Path objects export to production jobs. 13 new tests. Browser-tested (draw, edit nodes, weld, convert, undo, Virtual Cutter checksum verified, no console errors); an exported job with welded and converted shapes ran on the engine's fake plotter (14 paths, 174 in cut).
 - **2026-12-10: Quotes and Design Studio D1 merged to `main`.** Tests (54 web, 22 engine) and the production build passed before the merge.
 - **2026-12-10: Design Studio D1 and two plans.** The canvas is now real-size SVG with inch rulers, grid, snap, center guides, resize and rotate handles, inch fields, align, arrange, lock, undo/redo (100 steps), keyboard shortcuts, more vinyl colors, sign blank colors, vinyl-by-color sizes and autosave. 12 new tests; browser-tested (drag, resize, undo, nudge, align, rotate, reload restore, hand-off to the Virtual Cutter with checksum verified, no console errors). New plans: `design-studio-plan.md` (phases D1–D6) and `raspberry-pi-plotter.md`, plus the read-only GS-24 probe script `engine/tools/pi-probe.sh`.
 - **2026-12-10: Quotes on live data.** Quotes list and builder, starter catalog, accept-to-order with deposit. 11 new tests. Browser-tested without Supabase (sample data, login redirects, 404 for bad IDs); the live builder has not been tried against the real project yet.
