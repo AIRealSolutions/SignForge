@@ -130,7 +130,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 ## Build log
 
-- **2026-12-10: sign-up link fixes (branch, not merged).** Marc's first live sign-up reached the site but did not sign him in. Email links that land on the home page (`/?code=`) now go on to `/auth/confirm`; expired-link errors go to the login page; the login page explains that opening the email in another browser or device cannot sign you in, but the email is confirmed, so sign in with the password. Failed links are logged in Vercel's function logs. 1 new test.
+- **2026-12-10: sign-up link fixes (merged to `main`; tests 101 web, 22 engine and the build passed first).** Marc's first live sign-up reached the site but did not sign him in. Email links that land on the home page (`/?code=`) now go on to `/auth/confirm`; expired-link errors go to the login page; the login page explains that opening the email in another browser or device cannot sign you in, but the email is confirmed, so sign in with the password. Failed links are logged in Vercel's function logs. 1 new test.
 
 - **2026-12-10: desktop layout merged to `main`.** Tests (100 web, 22 engine) and the production build passed before the merge.
 
