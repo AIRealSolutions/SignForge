@@ -30,7 +30,7 @@ export async function addWebAddress(_previous, formData) {
   const shop = await requireManager();
   if (shop.error) return shop;
   const hostname = normalizeHostname(formData.get("hostname"));
-  if (!hostname) return { error: "Enter a web address like signandscreen.com or demo.signandscreen.com." };
+  if (!hostname) return { error: "Enter a web address like signandscreen.com or www.signandscreen.com." };
   const { error } = await shop.supabase.from("organization_domains").insert({ hostname, organization_id: shop.organizationId });
   if (error) return { error: error.code === "23505" ? `${hostname} is already in use.` : `Could not add it: ${error.message}` };
   revalidatePath("/settings");

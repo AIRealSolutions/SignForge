@@ -1,3 +1,4 @@
+import { planState } from "../../lib/billing";
 import { formatMoney } from "../../lib/quotes";
 import { ORDER_PILL, ORDER_STATUSES } from "../../lib/orders";
 import { shopToday, summarize } from "../../lib/dashboard";
@@ -38,12 +39,13 @@ function sampleData() {
 
 async function loadShop(shop) {
   const { supabase, organizationId } = shop;
-  const [quotes, orders, customerCount, productCount, intakes] = await Promise.all([
+  const [quotes, orders, customerCount, productCount, intakes, plan] = await Promise.all([
     supabase.from("quotes").select("id, number, title, status, customer_id, created_at, sent_at").eq("organization_id", organizationId).in("status", ["draft", "sent"]).order("created_at", { ascending: false }).limit(200),
     supabase.from("orders").select("id, number, status, customer_id, total, amount_paid, due_date, created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }).limit(300),
     supabase.from("customers").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
     supabase.from("products").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
     supabase.from("client_intakes").select("id, status, source, business_name, project, created_at").eq("organization_id", organizationId).eq("status", "new").order("created_at", { ascending: false }).limit(50),
+    supabase.from("shop_subscriptions").select("status, trial_ends_on, paid_through").eq("organization_id", organizationId).maybeSingle(),
   ]);
   const quoteRows = check(quotes, "quotes");
   const orderRows = check(orders, "orders");
@@ -63,6 +65,8 @@ async function loadShop(shop) {
     proofs: check(proofs, "proofs"),
     // Empty until the 2026-12-11 database update is run.
     intakes: intakes.error ? [] : intakes.data,
+    // Null until the 2026-12-12 database update is run.
+    plan: plan.error ? null : plan.data,
     customerCount: customerCount.count ?? 0,
     productCount: productCount.count ?? 0,
   };
@@ -98,9 +102,11 @@ export default async function DashboardPage() {
     { done: data.proofs.length > 0 || data.orders.some((order) => order.status !== "awaiting_artwork"), label: "Design the sign and send a proof", href: "/orders" },
   ];
   const setupLeft = setup.filter((step) => !step.done).length;
+  const planWarning = data.plan ? planState(data.plan, shopToday()).warning : null;
 
   return (
     <main className="dashboardShell">
+      {planWarning && <p className="formError planWarning" role="alert">{planWarning} <a href="/settings#plan">Your plan</a></p>}
       {sample && <p className="demoBanner">Sample data: Supabase is not connected on this copy of SignForge, so this dashboard shows a made-up shop.</p>}
       <section className="dashboardHeader">
         <div>

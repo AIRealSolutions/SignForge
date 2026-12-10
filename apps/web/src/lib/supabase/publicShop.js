@@ -3,7 +3,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { createSupabaseServerClient } from "./server";
 
-/** The host this request came in on (signandscreen.com, demo.signandscreen.com…), lowercased, no port. */
+/** The host this request came in on (signandscreen.com, www.signandscreen.com…), lowercased, no port. */
 export async function requestHost() {
   const list = await headers();
   return String(list.get("x-forwarded-host") || list.get("host") || "").split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");

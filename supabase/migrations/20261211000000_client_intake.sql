@@ -14,7 +14,7 @@ alter table public.organizations
   add column public_email text check (public_email is null or length(public_email) <= 254),
   add column intake_open boolean not null default true;
 
--- Web addresses that open a shop's public pages (signandscreen.com, demo.signandscreen.com).
+-- Web addresses that open a shop's public pages (signandscreen.com, www.signandscreen.com).
 create table public.organization_domains (
   hostname text primary key check (
     length(hostname) <= 253

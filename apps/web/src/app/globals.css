@@ -401,3 +401,8 @@ a.pipelineItem:hover { border-color: rgba(245, 158, 11, .45); color: var(--text)
 .briefList p { margin: 0 0 .35rem; }
 .chipRow { display: flex; flex-wrap: wrap; gap: .4rem; }
 #brief .stackedForm .button { justify-self: start; }
+.adminShops { display: grid; gap: 1rem; margin-bottom: 1.5rem; }
+.adminForms { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+.adminForms h3 { margin: 0 0 .8rem; font-size: 1rem; }
+@media (max-width: 900px) { .adminForms { grid-template-columns: 1fr; } }
+.planWarning { width: min(1180px, calc(100% - 2rem)); margin: 1rem auto 0; }
