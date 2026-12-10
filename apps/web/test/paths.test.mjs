@@ -193,3 +193,98 @@ test("path objects are included in the cut SVG", () => {
   assert.equal(pathCount, 1);
   assert.match(svg, /d="M100 200 L180 200 L180 280 L100 280 Z"/);
 });
+
+// ---- break and join -------------------------------------------------------
+
+import { breakAtNode, breakApart, combinePaths, joinEnds, JOIN_TOLERANCE_UNITS } from "../src/lib/paths.js";
+
+const absNodes = (object) => pathAbsolute(object, yard).map((subpath) => subpath.nodes.map((n) => [Math.round(n.x), Math.round(n.y)]));
+
+test("breaking a closed shape opens it at the node", () => {
+  const object = pathObjectFromAbsolute([square(100, 100, 80)], yard);
+  const opened = breakAtNode(object, { subpath: 0, index: 2 });
+  assert.equal(opened.subpaths.length, 1);
+  assert.equal(opened.subpaths[0].closed, false);
+  assert.deepEqual(absNodes(opened)[0], [[180, 180], [100, 180], [100, 100], [180, 100], [180, 180]]);
+  // Cut paths: the opened square is still drawn, but as a line, no closing Z.
+  assert.doesNotMatch(subpathsToD(opened.subpaths), /Z/);
+});
+
+test("breaking an open line splits it in two; ends cannot be broken", () => {
+  const line = pathObjectFromAbsolute([{ closed: false, nodes: [node(0, 0), node(100, 0), node(200, 0), node(300, 0)] }], yard);
+  const split = breakAtNode(line, { subpath: 0, index: 1 });
+  assert.deepEqual(absNodes(split), [[[0, 0], [100, 0]], [[100, 0], [200, 0], [300, 0]]]);
+  assert.throws(() => breakAtNode(line, { subpath: 0, index: 0 }), /already an end/);
+  assert.throws(() => breakAtNode(line, { subpath: 0, index: 3 }), /already an end/);
+});
+
+test("breaking keeps curve handles on each side", () => {
+  const curve = pathObjectFromAbsolute([{ closed: true, nodes: [node(0, 0, { out: { x: 50, y: -40 }, in: { x: -40, y: 50 }, smooth: true }), node(100, 0), node(100, 100)] }], yard);
+  const opened = breakAtNode(curve, { subpath: 0, index: 0 });
+  const nodes = opened.subpaths[0].nodes;
+  assert.ok(nodes[0].out && !nodes[0].in, "start keeps its outgoing handle");
+  assert.ok(nodes[nodes.length - 1].in && !nodes[nodes.length - 1].out, "end keeps its incoming handle");
+});
+
+test("break apart keeps letter holes with their letter", async () => {
+  const text = { id: "t", type: "text", name: "BOX", text: "BOX", x: 50, y: 50, width: 10, height: 10, fontSize: 200, fontFamily: "Archivo Black", color: "#dc2626", rotation: 0, visible: true };
+  const curves = convertToPath(text, yard, fonts);
+  const pieces = breakApart(curves, yard);
+  assert.equal(pieces.length, 3, "B, O and X");
+  assert.deepEqual(pieces.map((piece) => piece.subpaths.length), [3, 2, 1], "B has two counters, O has one");
+  assert.ok(pieces.every((piece) => piece.color === "#dc2626"));
+  // The pieces stay where they were.
+  const before = boundsOf(pathAbsolute(curves, yard));
+  const after = boundsOf(pieces.flatMap((piece) => pathAbsolute(piece, yard)));
+  for (const key of ["minX", "minY", "maxX", "maxY"]) assert.ok(Math.abs(before[key] - after[key]) < 0.01, key);
+});
+
+test("break apart keeps rotation and separates open lines", () => {
+  const object = {
+    ...pathObjectFromAbsolute([square(0, 0, 100), square(300, 0, 100), { closed: false, nodes: [node(0, 200), node(400, 200)] }], yard),
+    rotation: 30,
+  };
+  const pieces = breakApart(object, yard);
+  assert.equal(pieces.length, 3);
+  assert.ok(pieces.every((piece) => piece.rotation === 30));
+  const before = absNodes(object).flat();
+  const after = pieces.flatMap((piece) => absNodes(piece).flat());
+  assert.deepEqual(after, before, "every node is where it was");
+});
+
+test("combine keeps shapes as they are, in one object", () => {
+  const a = { id: "a", type: "shape", shape: "rectangle", name: "A", color: "#ffffff", visible: true, rotation: 0, x: 25, y: 25, width: 10, height: 10 };
+  const b = { ...a, id: "b", name: "B", x: 27, color: "#dc2626" };
+  const combined = combinePaths([a, b], yard);
+  assert.equal(combined.subpaths.length, 2, "overlap is not welded");
+  assert.equal(combined.color, "#ffffff");
+  assert.equal(combined.name, "A (combined)");
+  assert.throws(() => combinePaths([a], yard), /at least two/);
+});
+
+test("join closes a single open line, merging ends that touch", () => {
+  const object = pathObjectFromAbsolute([{ closed: false, nodes: [node(0, 0), node(100, 0), node(100, 100), node(0.5, 0.5)] }], yard);
+  const closedShape = joinEnds(object);
+  assert.equal(closedShape.subpaths[0].closed, true);
+  assert.equal(closedShape.subpaths[0].nodes.length, 3, "the touching end merged into the start");
+  const far = pathObjectFromAbsolute([{ closed: false, nodes: [node(0, 0), node(100, 0), node(100, 100)] }], yard);
+  assert.equal(joinEnds(far).subpaths[0].nodes.length, 3, "a straight closing segment is added");
+  assert.throws(() => joinEnds(pathObjectFromAbsolute([square(0, 0, 10)], yard)), /no open line ends/);
+  assert.throws(() => joinEnds(pathObjectFromAbsolute([{ closed: false, nodes: [node(0, 0), node(100, 0)] }], yard)), /two-point line/);
+});
+
+test("join connects the nearest ends of two lines", () => {
+  const object = pathObjectFromAbsolute([
+    { closed: false, nodes: [node(0, 0), node(100, 0)] },
+    { closed: false, nodes: [node(300, 0), node(101, 0)] }, // its end is next to the first line's end
+  ], yard);
+  const joined = joinEnds(object);
+  assert.equal(joined.subpaths.length, 1);
+  assert.deepEqual(absNodes(joined)[0], [[0, 0], [100, 0], [300, 0]], "ends within tolerance merged, second line reversed");
+  const gap = pathObjectFromAbsolute([
+    { closed: false, nodes: [node(0, 0), node(100, 0)] },
+    { closed: false, nodes: [node(150, 0), node(300, 0)] },
+  ], yard);
+  assert.deepEqual(absNodes(joinEnds(gap))[0], [[0, 0], [100, 0], [150, 0], [300, 0]], "a gap is bridged with a straight segment");
+  assert.ok(JOIN_TOLERANCE_UNITS === 2);
+});

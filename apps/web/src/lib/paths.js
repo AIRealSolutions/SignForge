@@ -421,3 +421,160 @@ export function booleanObjects(objects, operation, product, fonts = {}) {
 
 export const PEN_CLOSE_PIXELS = 8;
 export { UNITS_PER_INCH };
+
+// Break and join ------------------------------------------------------------------
+
+/** Join tolerance: ends closer than this (0.05 in) are merged into one node. */
+export const JOIN_TOLERANCE_UNITS = 0.05 * UNITS_PER_INCH;
+
+function reverseSubpath(subpath) {
+  return { ...subpath, nodes: [...subpath.nodes].reverse().map((n) => ({ ...n, in: n.out, out: n.in })) };
+}
+
+/**
+ * Breaks a path at a node. A closed shape opens there (the node becomes both
+ * ends); an open line splits into two lines. Returns the new object.
+ */
+export function breakAtNode(object, ref) {
+  const subpath = object.subpaths[ref.subpath];
+  if (!subpath) throw new Error("No such node");
+  const nodes = subpath.nodes;
+  const i = ref.index;
+  let replacement;
+  if (subpath.closed) {
+    const ordered = [...nodes.slice(i), ...nodes.slice(0, i)].map((n) => ({ ...n }));
+    const start = { ...ordered[0], in: null, smooth: false };
+    const end = { ...nodes[i], out: null, smooth: false };
+    replacement = [{ closed: false, nodes: [start, ...ordered.slice(1), end] }];
+  } else {
+    if (i <= 0 || i >= nodes.length - 1) throw new Error("That node is already an end of the line");
+    replacement = [
+      { closed: false, nodes: [...nodes.slice(0, i), { ...nodes[i], out: null, smooth: false }] },
+      { closed: false, nodes: [{ ...nodes[i], in: null, smooth: false }, ...nodes.slice(i + 1)] },
+    ];
+  }
+  const subpaths = [...object.subpaths];
+  subpaths.splice(ref.subpath, 1, ...replacement);
+  return { ...object, subpaths };
+}
+
+function pointInPolygon(point, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const a = polygon[i];
+    const b = polygon[j];
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function polygonArea(points) {
+  let sum = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum / 2);
+}
+
+/**
+ * Splits a path into separate objects, one per piece. Holes stay with the
+ * shape around them (the inside of an O stays part of the O); open lines
+ * become their own objects. Rotation and color are kept.
+ */
+export function breakApart(object, product) {
+  const closed = [];
+  const open = [];
+  object.subpaths.forEach((subpath, index) => {
+    if (subpath.closed && subpath.nodes.length >= 3) {
+      const points = flattenSubpath(subpath);
+      closed.push({ index, points, area: polygonArea(points) });
+    } else if (subpath.nodes.length >= 2) {
+      open.push(index);
+    }
+  });
+  // Depth = how many other closed subpaths contain this one. Even depth is a
+  // piece, odd depth is a hole in the smallest piece around it.
+  const containers = closed.map((item) => closed.filter((other) => other !== item && other.area > item.area && pointInPolygon(item.points[0], other.points)));
+  const groups = new Map();
+  closed.forEach((item, i) => {
+    if (containers[i].length % 2 === 0) groups.set(item.index, [item.index]);
+  });
+  closed.forEach((item, i) => {
+    if (containers[i].length % 2 === 1) {
+      const parent = containers[i].filter((other) => groups.has(other.index)).sort((a, b) => a.area - b.area)[0];
+      if (parent) groups.get(parent.index).push(item.index);
+      else groups.set(item.index, [item.index]);
+    }
+  });
+  open.forEach((index) => groups.set(index, [index]));
+  const pieces = [...groups.entries()].sort(([a], [b]) => a - b).map(([, indexes]) => indexes.sort((a, b) => a - b).map((i) => object.subpaths[i]));
+  return pieces.map((subpaths, i) => normalizePath({ ...object, name: `${object.name} ${i + 1}`, subpaths }, product));
+}
+
+/**
+ * Puts several objects into one path object without changing their shapes
+ * (unlike weld, overlaps and holes are kept as they are). Text needs `fonts`.
+ * The result takes the bottom object's color and name.
+ */
+export function combinePaths(objects, product, fonts = {}) {
+  if (objects.length < 2) throw new Error("Select at least two objects");
+  const subpaths = objects.flatMap((object) => objectToSubpaths(object, product, fonts));
+  const bottom = objects[0];
+  return pathObjectFromAbsolute(subpaths, product, { name: `${bottom.name} (combined)`, color: bottom.color, visible: true });
+}
+
+function joinNodes(a, b) {
+  return { ...a, in: a.in, out: b.out, smooth: false };
+}
+
+/**
+ * Joins open line ends. With one open line, closes it. With several, joins the
+ * two closest ends of different lines. Ends closer than JOIN_TOLERANCE_UNITS
+ * become one node; farther ends get a straight segment between them.
+ */
+export function joinEnds(object) {
+  const openIndexes = object.subpaths.map((subpath, index) => (!subpath.closed && subpath.nodes.length >= 2 ? index : -1)).filter((index) => index >= 0);
+  if (!openIndexes.length) throw new Error("There are no open line ends to join");
+  const subpaths = [...object.subpaths];
+
+  if (openIndexes.length === 1) {
+    const index = openIndexes[0];
+    const nodes = subpaths[index].nodes.map((n) => ({ ...n }));
+    if (nodes.length < 3 && Math.hypot(nodes[0].x - nodes[1].x, nodes[0].y - nodes[1].y) > JOIN_TOLERANCE_UNITS) {
+      throw new Error("A two-point line cannot be closed into a shape");
+    }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if (Math.hypot(first.x - last.x, first.y - last.y) <= JOIN_TOLERANCE_UNITS) {
+      nodes[0] = { ...first, in: last.in, smooth: false };
+      nodes.pop();
+    }
+    if (nodes.length < 3) throw new Error("Too few points to close into a shape");
+    subpaths[index] = { closed: true, nodes };
+    return { ...object, subpaths };
+  }
+
+  const ends = openIndexes.flatMap((index) => {
+    const nodes = subpaths[index].nodes;
+    return [{ index, at: "start", p: nodes[0] }, { index, at: "end", p: nodes[nodes.length - 1] }];
+  });
+  let best = null;
+  for (let i = 0; i < ends.length; i += 1) {
+    for (let j = 0; j < ends.length; j += 1) {
+      if (ends[i].index === ends[j].index) continue;
+      const distance = Math.hypot(ends[i].p.x - ends[j].p.x, ends[i].p.y - ends[j].p.y);
+      if (!best || distance < best.distance) best = { a: ends[i], b: ends[j], distance };
+    }
+  }
+  // Orient A to finish at the joining end and B to start at it.
+  const a = best.a.at === "end" ? subpaths[best.a.index] : reverseSubpath(subpaths[best.a.index]);
+  const b = best.b.at === "start" ? subpaths[best.b.index] : reverseSubpath(subpaths[best.b.index]);
+  const merged = best.distance <= JOIN_TOLERANCE_UNITS
+    ? [...a.nodes.slice(0, -1), joinNodes(a.nodes[a.nodes.length - 1], b.nodes[0]), ...b.nodes.slice(1)]
+    : [...a.nodes, ...b.nodes];
+  subpaths[best.a.index] = { closed: false, nodes: merged };
+  subpaths.splice(best.b.index, 1);
+  return { ...object, subpaths };
+}

@@ -31,9 +31,13 @@ import {
 import {
   PEN_CLOSE_PIXELS,
   booleanObjects,
+  breakApart,
+  breakAtNode,
+  combinePaths,
   convertToPath,
   deleteNode,
   insertNodeAfter,
+  joinEnds,
   moveHandle,
   moveNode,
   node as makeNode,
@@ -283,6 +287,66 @@ export default function DesignStudioClient() {
     setPenDraft((draft) => ({ nodes: [...(draft?.nodes || []), makeNode(point.x, point.y)] }));
     penDragging.current = true;
     svgRef.current?.setPointerCapture?.(event.pointerId);
+  }
+
+  function breakActiveNode() {
+    if (!nodeMode || !activeNode) return;
+    try {
+      const next = breakAtNode(selected, activeNode);
+      replaceObject(selected.id, () => normalizePath(next, product));
+      setActiveNode(null);
+      flash("Broken at the node. The ends can be dragged apart now.");
+    } catch (error) {
+      flash(error.message);
+    }
+  }
+
+  function breakSelectedApart() {
+    if (selected?.type !== "path") return;
+    const pieces = breakApart(selected, product).map((piece, i) => ({ ...piece, id: `path-${Date.now()}-${i}` }));
+    if (pieces.length < 2) {
+      flash("This path is already a single piece");
+      return;
+    }
+    setObjects((current) => current.flatMap((object) => object.id === selected.id ? pieces : [object]));
+    setSelectedIds(pieces.map((piece) => piece.id));
+    setEditNodes(false);
+    flash(`Broken apart into ${pieces.length} pieces`);
+  }
+
+  function joinSelectedEnds() {
+    if (selected?.type !== "path") return;
+    try {
+      replaceObject(selected.id, (object) => normalizePath(joinEnds(object), product));
+      flash("Ends joined");
+    } catch (error) {
+      flash(error.message);
+    }
+  }
+
+  async function combineSelected(thenJoin) {
+    const items = selectedObjects.filter((object) => object.visible);
+    if (items.length < 2) {
+      flash("Shift-click two or more visible objects first");
+      return;
+    }
+    try {
+      const fonts = await loadFonts(items.filter((object) => object.type === "text").map((object) => object.fontFamily));
+      let result = combinePaths(items, product, fonts);
+      if (thenJoin) result = normalizePath(joinEnds(result), product);
+      const created = { ...result, id: `path-${Date.now()}` };
+      const ids = new Set(items.map((object) => object.id));
+      setObjects((current) => {
+        const index = current.findIndex((object) => ids.has(object.id));
+        const rest = current.filter((object) => !ids.has(object.id));
+        rest.splice(index, 0, created);
+        return rest;
+      });
+      setSelectedId(created.id);
+      flash(thenJoin ? "Lines joined into one path" : "Combined into one path (shapes unchanged)");
+    } catch (error) {
+      flash(error.message);
+    }
   }
 
   async function convertSelected() {
@@ -976,8 +1040,10 @@ export default function DesignStudioClient() {
               <button onClick={() => combine("weld")} title="Join into one outline" type="button">Weld</button>
               <button onClick={() => combine("cutout")} title="Cut the upper objects out of the bottom one" type="button">Cut out</button>
               <button onClick={() => combine("intersect")} title="Keep only where they overlap" type="button">Overlap</button>
+              <button onClick={() => combineSelected(false)} title="One object, shapes unchanged" type="button">Combine</button>
+              <button disabled={!selectedObjects.some((object) => object.type === "path" && object.subpaths.some((subpath) => !subpath.closed))} onClick={() => combineSelected(true)} title="Connect the nearest ends of open lines" type="button">Join lines</button>
             </div>
-            <p className="formNote">Weld joins overlapping letters and shapes into one cut line. Cut out removes the upper objects from the bottom one. The result takes the bottom object&apos;s color. Undo brings the originals back.</p>
+            <p className="formNote">Weld joins overlapping letters and shapes into one cut line. Cut out removes the upper objects from the bottom one. Combine keeps every shape as it is in one object; Join lines connects the nearest open ends. The result takes the bottom object&apos;s color. Undo brings the originals back.</p>
           </section>}
 
           {selectedObjects.length > 0 && !nodeMode && tool !== "pen" && <section className="effectPanel">
@@ -1027,12 +1093,17 @@ export default function DesignStudioClient() {
               {selected.type === "path"
                 ? <div className="pathTools">
                   <button aria-pressed={nodeMode} className={`button ${nodeMode ? "primary" : "secondary"} smallButton`} disabled={selected.locked} onClick={() => { setEditNodes((value) => !value); setActiveNode(null); }} type="button">{nodeMode ? "Done editing nodes" : "Edit nodes"}</button>
+                  {!nodeMode && <div className="buttonGrid four">
+                    <button disabled={selected.locked || selected.subpaths.length < 2} onClick={breakSelectedApart} title="One object per piece; letter holes stay with their letter" type="button">Break apart</button>
+                    <button disabled={selected.locked || !selected.subpaths.some((subpath) => !subpath.closed)} onClick={joinSelectedEnds} title="Close an open line, or connect the nearest ends" type="button">Join ends</button>
+                  </div>}
                   {nodeMode && <>
                     <p className="formNote">{activeNode ? "Drag the node or its orange handles. Delete removes the node." : "Click a node to select it. Square = corner, diamond = smooth."}</p>
                     <div className="buttonGrid">
                       <button disabled={!activeNode} onClick={() => editActiveNode(toggleSmooth)} type="button">{activeNode && selected.subpaths[activeNode.subpath]?.nodes[activeNode.index]?.smooth ? "Make corner" : "Make smooth"}</button>
                       <button disabled={!activeNode} onClick={() => editActiveNode(insertNodeAfter)} type="button">Add node</button>
                       <button disabled={!activeNode} onClick={deleteActiveNode} type="button">Delete node</button>
+                      <button disabled={!activeNode} onClick={breakActiveNode} title="Open the path at this node" type="button">Break here</button>
                     </div>
                   </>}
                 </div>
