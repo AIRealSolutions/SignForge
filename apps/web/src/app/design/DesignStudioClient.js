@@ -43,6 +43,14 @@ import {
   subpathsToD,
   toggleSmooth,
 } from "../../lib/paths";
+import { contourObjects, pathAreaSquareInches, shadowObjects } from "../../lib/contour";
+
+const EFFECTS = {
+  outline: { label: "Outline", kind: "contour", direction: "outside" },
+  inline: { label: "Inline", kind: "contour", direction: "inside" },
+  drop: { label: "Drop shadow", kind: "shadow", style: "drop" },
+  block: { label: "Block shadow", kind: "shadow", style: "block" },
+};
 
 const PRODUCT_SIZES = {
   "18x24": { label: "18 × 24 Yard Sign", width: 24, height: 18 },
@@ -113,6 +121,7 @@ export default function DesignStudioClient() {
   const [activeNode, setActiveNode] = useState(null);
   const [penDraft, setPenDraft] = useState(null); // { nodes } in sign units
   const [penHover, setPenHover] = useState(null);
+  const [effect, setEffect] = useState({ type: "outline", distance: 0.25, join: "round", angle: 45, knockout: false, gap: 0, color: "#dc2626" });
   const [productKey, setProductKey] = useState("18x24");
   const [substrate, setSubstrate] = useState(SUBSTRATES[0].value);
   const [zoom, setZoom] = useState(100);
@@ -286,6 +295,46 @@ export default function DesignStudioClient() {
       flash("Converted to curves. Drag the nodes to reshape.");
     } catch (error) {
       flash(`Could not convert: ${error.message}`);
+    }
+  }
+
+  function setEffectType(type) {
+    // Shadows usually knock out under the letters; outlines usually sit fully behind them.
+    setEffect((current) => ({ ...current, type, knockout: EFFECTS[type].kind === "shadow" }));
+  }
+
+  async function addEffect() {
+    const items = selectedObjects.filter((object) => object.visible);
+    if (!items.length) {
+      flash("Select the artwork to outline or shadow first");
+      return;
+    }
+    const spec = EFFECTS[effect.type];
+    try {
+      const fonts = await loadFonts(items.filter((object) => object.type === "text").map((object) => object.fontFamily));
+      const options = { distanceInches: effect.distance, color: effect.color, knockout: effect.knockout };
+      const result = spec.kind === "contour"
+        ? contourObjects(items, product, fonts, { ...options, direction: spec.direction, join: effect.join })
+        : shadowObjects(items, product, fonts, { ...options, style: spec.style, angleDegrees: effect.angle, gapInches: effect.knockout ? effect.gap : 0 });
+      if (!result) {
+        flash(spec.direction === "inside" ? "Nothing left: the inline is wider than the artwork" : "Nothing left to add");
+        return;
+      }
+      const created = { ...result, id: `path-${Date.now()}` };
+      const ids = new Set(items.map((object) => object.id));
+      setObjects((current) => {
+        // An inline sits on top of the artwork; outlines and shadows go behind it.
+        const next = [...current];
+        const indexes = current.map((object, index) => ids.has(object.id) ? index : -1).filter((index) => index >= 0);
+        const at = spec.direction === "inside" ? Math.max(...indexes) + 1 : Math.min(...indexes);
+        next.splice(at, 0, created);
+        return next;
+      });
+      setSelectedId(created.id);
+      const area = pathAreaSquareInches(created.subpaths).toFixed(1);
+      flash(`${spec.label} added (${area} sq in of vinyl). Undo removes it.`);
+    } catch (error) {
+      flash(`Could not add ${spec.label.toLowerCase()}: ${error.message}`);
     }
   }
 
@@ -929,6 +978,32 @@ export default function DesignStudioClient() {
               <button onClick={() => combine("intersect")} title="Keep only where they overlap" type="button">Overlap</button>
             </div>
             <p className="formNote">Weld joins overlapping letters and shapes into one cut line. Cut out removes the upper objects from the bottom one. The result takes the bottom object&apos;s color. Undo brings the originals back.</p>
+          </section>}
+
+          {selectedObjects.length > 0 && !nodeMode && tool !== "pen" && <section className="effectPanel">
+            <div className="panelHeading small"><div><p className="eyebrow">Two-color effects</p><h2>Outline and shadow</h2></div></div>
+            <div className="segmented" role="radiogroup" aria-label="Effect">
+              {Object.entries(EFFECTS).map(([key, spec]) => (
+                <button aria-checked={effect.type === key} className={effect.type === key ? "segmentActive" : ""} key={key} onClick={() => setEffectType(key)} role="radio" type="button">{spec.label}</button>
+              ))}
+            </div>
+            <div className="twoFieldGrid">
+              <NumberField label="Distance (in)" min={0.01} max={6} step={0.0625} value={effect.distance} onChange={(value) => setEffect((current) => ({ ...current, distance: value }))} />
+              {EFFECTS[effect.type].kind === "contour"
+                ? <label className="fieldLabel">Corners<select value={effect.join} onChange={(event) => setEffect((current) => ({ ...current, join: event.target.value }))}><option value="round">Round</option><option value="miter">Sharp</option><option value="square">Clipped</option></select></label>
+                : <NumberField label="Angle (°)" min={-180} max={360} step={15} value={effect.angle} onChange={(value) => setEffect((current) => ({ ...current, angle: value }))} />}
+            </div>
+            <label className="checkField"><input checked={effect.knockout} onChange={(event) => setEffect((current) => ({ ...current, knockout: event.target.checked }))} type="checkbox" /> {effect.type === "inline" ? "Inline as a band (hollow center)" : "Knock out under the artwork"}</label>
+            {EFFECTS[effect.type].kind === "shadow" && effect.knockout && <NumberField label="Gap from the letters (in)" min={0} max={1} step={0.0625} value={effect.gap} onChange={(value) => setEffect((current) => ({ ...current, gap: value }))} />}
+            <label className="fieldLabel">Effect color
+              <div className="swatchRow" role="radiogroup" aria-label="Effect color">
+                {VINYL_COLORS.map((color) => (
+                  <button aria-checked={effect.color === color.value} aria-label={`Effect color ${color.name}`} className={`swatch ${effect.color === color.value ? "swatchActive" : ""}`} key={color.value} onClick={() => setEffect((current) => ({ ...current, color: color.value }))} role="radio" style={{ background: color.value }} title={color.name} type="button" />
+                ))}
+              </div>
+            </label>
+            <button className="button primary smallButton" onClick={addEffect} type="button">Add {EFFECTS[effect.type].label.toLowerCase()}{selectedObjects.length > 1 ? ` to ${selectedObjects.length} objects` : ""}</button>
+            <p className="formNote">{effect.knockout ? "Knock out saves vinyl and leaves no layer under the letters." : "A full layer behind the letters is easier to line up when applying."} Each color is cut as its own job.</p>
           </section>}
 
           <section>

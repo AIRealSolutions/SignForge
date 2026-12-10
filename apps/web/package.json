@@ -16,6 +16,7 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "clipper-lib": "6.4.2",
     "next": "16.5.1",
     "opentype.js": "2.0.0",
     "polygon-clipping": "0.15.7",

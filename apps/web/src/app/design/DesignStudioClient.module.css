@@ -211,3 +211,26 @@
   padding: .45rem .8rem;
   font-size: .84rem;
 }
+
+:global(.segmented) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .3rem;
+  margin-bottom: .8rem;
+}
+
+:global(.segmented button) {
+  padding: .45rem .4rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: #151a21;
+  color: var(--muted);
+  font-size: .76rem;
+  cursor: pointer;
+}
+
+:global(.segmentActive) {
+  border-color: var(--accent) !important;
+  background: rgba(245, 158, 11, .12) !important;
+  color: var(--text) !important;
+}

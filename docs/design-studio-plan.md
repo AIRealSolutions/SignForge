@@ -75,9 +75,14 @@ in-house and tested) on flattened curves, then fit curves to the result.
 
 ## Phase D3: sign-specific tools
 
-- **Contour and outline (offset path):** a shadow or outline at a set distance,
-  with round, square or mitered corners. Used for two-color lettering and
-  print-and-cut contour lines.
+- ~~**Contour and outline (offset path)**~~ **built 2026-12-10:** outline
+  (outside) or inline (inside) at a set distance, with round, sharp or clipped
+  corners, as a full layer or a knocked-out band. Works on several objects at
+  once (one joined outline). Drop shadow and block (3-D) shadow at any angle,
+  knocked out under the letters with an optional gap. The result is a new
+  layer in its own vinyl color, placed behind the artwork (an inline goes on
+  top). Uses `clipper-lib` (Boost Software License). Still to do: a live
+  preview while changing the distance, and contour cut lines for print-and-cut.
 - **Text tools:** letter spacing (kerning), line spacing, alignment,
   multiple lines, text on an arc, and fit text to a width.
 - **Weeding aids:** a weed box around each color, weed lines between letters,
