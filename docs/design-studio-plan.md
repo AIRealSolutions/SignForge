@@ -17,6 +17,39 @@ Rules that apply to every phase:
 - **Drafts survive.** Autosave in the browser now, saved designs in Supabase
   once artwork storage is built.
 
+## Desktop layout (Marc's choice, 2026-12-10)
+
+Marc picked a full-screen, dark "desktop app" layout for the home computer
+(reference: a mockup Marc shared; SignForge copies the arrangement only, with
+its own name, icons and styling). On a wide screen the Design Studio becomes:
+
+- **Menu bar:** File, Edit, View, Arrange, Text, Effects, Trace, Color,
+  Production, Window, Help. Each menu lists commands that already exist
+  (Save, Weld, Outline, Send proof...) with their shortcuts.
+- **Command bar:** New, Open, Save, Import, Export | Cut lines, Trace, Contour,
+  Bleed, Nesting | status pill ("Design: Ready") and the production target.
+- **Document tabs** above the canvas (several designs open at once).
+- **Left tool strip:** icons only (select, node, pen, pencil, text, rectangle,
+  ellipse, star, curve, eyedropper, zoom, hand) with tooltips.
+- **Canvas:** fills the space; rulers top and left; size badge on the
+  selection (W x H in inches); registration marks shown when print-and-cut is on.
+- **Swatch strip** under the canvas: the shop's vinyl colors, plus "+".
+- **Right dock**, three stacked panels:
+  1. Layers / Objects / History tabs (eye and lock per layer; a "Cut line" layer).
+  2. Color / Swatches / Spot / Gradients tabs (vinyl colors first; CMYK and
+     spot for print work later).
+  3. Production: output (cutter), device (GS-24 first), material, cut only or
+     print and cut, big **Send to production** button.
+- **Status bar:** selection count, W, H, X, Y, color mode, zoom slider.
+
+The current sidebar panels move into the dock: Shop (save and proof) becomes a
+tab or menu, Outline and shadow lives under Effects, Combine under Arrange.
+Phones and narrow screens keep today's layout.
+
+Not yet backed by features (shown disabled until built): Trace and Import (D4),
+Bleed and print-and-cut marks (D4), Nesting (later), CMYK/gradients (D4),
+document tabs (needs saved designs, done in D5).
+
 ## Phase D1: solid layout editor (done 2026-12-10)
 
 - Canvas drawn as SVG at real size. Text uses the same open fonts that are cut.
