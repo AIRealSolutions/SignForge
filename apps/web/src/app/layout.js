@@ -1,4 +1,5 @@
 import "./globals.css";
+import AccountMenu from "./AccountMenu";
 
 export const metadata = {
   title: "SignForge",
@@ -28,7 +29,10 @@ export default function RootLayout({ children }) {
               <a href={href} key={label}>{label}</a>
             ))}
           </nav>
-          <a className="button primary compact" href="/quotes">New quote</a>
+          <div className="headerActions">
+            <AccountMenu />
+            <a className="button primary compact" href="/quotes">New quote</a>
+          </div>
         </header>
         {children}
       </body>

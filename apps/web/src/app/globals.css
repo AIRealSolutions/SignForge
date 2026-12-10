@@ -197,3 +197,22 @@ h2 { margin-bottom: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); letter-spacing: -
   .signCanvas { width: 100%; }
   .canvasFooter { justify-content: flex-start; overflow-x: auto; }
 }
+
+/* Auth and live-data states */
+.headerActions { display: flex; align-items: center; gap: .9rem; }
+.accountMenu { display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .84rem; }
+.accountMenu span { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accountLink { color: var(--muted); font-size: .9rem; font-weight: 700; text-decoration: none; }
+.linkButton { padding: 0; border: 0; background: none; color: var(--accent); font-size: .86rem; font-weight: 700; cursor: pointer; text-align: left; }
+.authShell { display: grid; place-items: center; min-height: 60vh; }
+.authPanel { width: min(440px, 100%); }
+.authPanel .pageTitle { margin-bottom: 1.2rem; }
+.notConfigured { display: grid; gap: .9rem; }
+.notConfigured code, .formNote code { color: var(--text); font-size: .78rem; }
+.formError { margin: 0; color: #fca5a5; font-size: .84rem; }
+.formSuccess { margin: 0; color: #6ee7b7; font-size: .84rem; }
+.demoBanner { margin: -1rem 0 1.5rem; padding: .7rem 1rem; border: 1px dashed rgba(245, 158, 11, .45); border-radius: .7rem; color: #f7bd54; font-size: .86rem; }
+.statusSelect { width: auto; padding: .35rem .6rem; border-radius: 999px; font-size: .8rem; font-weight: 750; }
+.statusSelect.status-active { border-color: rgba(52, 211, 153, .45); color: #6ee7b7; }
+.statusSelect.status-lead { border-color: rgba(245, 158, 11, .45); color: #f7bd54; }
+.statusSelect.status-inactive { color: var(--muted); }

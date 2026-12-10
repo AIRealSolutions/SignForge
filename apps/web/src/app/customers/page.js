@@ -1,90 +1,136 @@
-const customers = [
-  {
-    name: "Lightkeeper Realty",
-    type: "Real estate brokerage",
-    contact: "Marc Spencer",
-    email: "marcspencer28461@gmail.com",
-    phone: "910-363-6147",
-    jobs: 8,
-    value: "$4,860",
-    status: "Active",
-  },
-  {
-    name: "Cape Fear Builders",
-    type: "Builder & contractor",
-    contact: "Jordan Ellis",
-    email: "jordan@capefearbuilders.com",
-    phone: "910-555-0148",
-    jobs: 4,
-    value: "$3,240",
-    status: "Active",
-  },
-  {
-    name: "Southport Community Church",
-    type: "Church",
-    contact: "Angela Moore",
-    email: "office@southportcommunity.org",
-    phone: "910-555-0182",
-    jobs: 2,
-    value: "$1,150",
-    status: "Lead",
-  },
-];
+import { redirect } from "next/navigation";
+import { CUSTOMER_STATUSES, CUSTOMER_TYPES } from "../../lib/customers";
+import { SAMPLE_CUSTOMERS } from "../../lib/sampleData";
+import { createSupabaseServerClient, getCurrentMembership, getCurrentUser } from "../../lib/supabase/server";
+import { AddCustomerForm, CreateShopForm, StatusSelect } from "./CustomerForms";
 
-export default function CustomersPage() {
+export const metadata = { title: "Customers · SignForge" };
+
+function Metrics({ customers }) {
+  const count = (status) => customers.filter((c) => c.status === status).length;
+  return (
+    <section className="metricGrid compactMetrics">
+      <article className="metricCard"><span>Total customers</span><strong>{customers.length}</strong><small>All accounts</small></article>
+      <article className="metricCard"><span>Active</span><strong>{count("active")}</strong><small>Current accounts</small></article>
+      <article className="metricCard"><span>Leads</span><strong>{count("lead")}</strong><small>Not yet ordered</small></article>
+      <article className="metricCard"><span>Inactive</span><strong>{count("inactive")}</strong><small>Paused or past</small></article>
+    </section>
+  );
+}
+
+function CustomerTable({ customers, live, query }) {
+  return (
+    <div className="panel widePanel">
+      <div className="panelHeader">
+        <div><p className="eyebrow">Account directory</p><h2>Customer list</h2></div>
+        {live && (
+          <form className="toolbar" method="get">
+            <input aria-label="Search customers" defaultValue={query} name="q" placeholder="Search name, contact or email" />
+            <button className="button secondary compact" type="submit">Search</button>
+          </form>
+        )}
+      </div>
+      {customers.length ? (
+        <div className="tableWrap">
+          <table className="dataTable">
+            <thead><tr><th>Customer</th><th>Primary contact</th><th>Status</th></tr></thead>
+            <tbody>
+              {customers.map((customer) => (
+                <tr key={customer.id}>
+                  <td><strong>{customer.name}</strong><small>{CUSTOMER_TYPES[customer.customer_type] || customer.customer_type}{customer.tax_exempt ? " · Tax exempt" : ""}</small></td>
+                  <td><strong>{customer.contact_name || "—"}</strong><small>{[customer.email, customer.phone].filter(Boolean).join(" · ") || "No contact details"}</small></td>
+                  <td>
+                    {live
+                      ? <StatusSelect customerId={customer.id} status={customer.status} />
+                      : <span className={`statusPill ${customer.status === "lead" ? "warning" : "success"}`}>{CUSTOMER_STATUSES[customer.status]}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="formNote">{query ? `No customers match “${query}”.` : "No customers yet. Add your first one with the form."}</p>
+      )}
+    </div>
+  );
+}
+
+function Header({ shopName }) {
+  return (
+    <section className="pageHeader">
+      <div>
+        <p className="eyebrow">{shopName ? `${shopName} · Customers` : "Customer relationship management"}</p>
+        <h1 className="pageTitle">Customers</h1>
+        <p className="pageIntro">Manage brokerages, businesses, schools, churches, contractors, and repeat buyers from one place.</p>
+      </div>
+      <a className="button primary" href="#new-customer">Add customer</a>
+    </section>
+  );
+}
+
+export default async function CustomersPage({ searchParams }) {
+  const supabase = await createSupabaseServerClient();
+
+  // Supabase not connected yet: show fictional sample data.
+  if (!supabase) {
+    return (
+      <main className="appShell">
+        <Header />
+        <p className="demoBanner">Sample data. Customers are saved once Supabase is connected.</p>
+        <Metrics customers={SAMPLE_CUSTOMERS} />
+        <section className="workspaceGrid">
+          <CustomerTable customers={SAMPLE_CUSTOMERS} live={false} />
+          <aside className="panel" id="new-customer">
+            <div className="panelHeader"><div><p className="eyebrow">New account</p><h2>Add customer</h2></div></div>
+            <p className="formNote">Adding customers needs Supabase. See <code>apps/web/.env.example</code>.</p>
+          </aside>
+        </section>
+      </main>
+    );
+  }
+
+  const user = await getCurrentUser(supabase);
+  if (!user) redirect("/login?next=/customers");
+
+  const membership = await getCurrentMembership(supabase, user.id);
+  if (!membership) {
+    return (
+      <main className="appShell authShell">
+        <section className="panel authPanel">
+          <p className="eyebrow">Welcome to SignForge</p>
+          <h1 className="pageTitle">Create your shop</h1>
+          <p className="formNote">Your customers, quotes and production jobs belong to your shop. Only its members can see them.</p>
+          <CreateShopForm />
+        </section>
+      </main>
+    );
+  }
+
+  const params = await searchParams;
+  const query = String(params?.q || "").trim().slice(0, 80);
+  let request = supabase
+    .from("customers")
+    .select("id, name, customer_type, contact_name, email, phone, status, tax_exempt")
+    .eq("organization_id", membership.organization.id)
+    .order("name");
+  if (query) {
+    // Strip characters that have meaning in PostgREST filter syntax.
+    const term = query.replace(/[%,()*\\]/g, " ");
+    request = request.or(`name.ilike.%${term}%,contact_name.ilike.%${term}%,email.ilike.%${term}%`);
+  }
+  const { data: customers, error } = await request;
+  if (error) throw new Error(`Could not load customers: ${error.message}`);
+
   return (
     <main className="appShell">
-      <section className="pageHeader">
-        <div>
-          <p className="eyebrow">Customer relationship management</p>
-          <h1 className="pageTitle">Customers</h1>
-          <p className="pageIntro">
-            Manage brokerages, businesses, schools, churches, contractors, and repeat buyers from one place.
-          </p>
-        </div>
-        <a className="button primary" href="#new-customer">Add customer</a>
-      </section>
-
-      <section className="metricGrid compactMetrics">
-        <article className="metricCard"><span>Total customers</span><strong>26</strong><small>18 active accounts</small></article>
-        <article className="metricCard"><span>Open opportunities</span><strong>9</strong><small>$12,480 estimated value</small></article>
-        <article className="metricCard"><span>Repeat customers</span><strong>61%</strong><small>Past 12 months</small></article>
-        <article className="metricCard"><span>Artwork profiles</span><strong>14</strong><small>Saved logos and brand colors</small></article>
-      </section>
-
+      <Header shopName={membership.organization.name} />
+      <Metrics customers={customers} />
       <section className="workspaceGrid">
-        <div className="panel widePanel">
-          <div className="panelHeader">
-            <div><p className="eyebrow">Account directory</p><h2>Customer list</h2></div>
-            <div className="toolbar"><input aria-label="Search customers" placeholder="Search customers" /><select aria-label="Filter customer type"><option>All customer types</option><option>Real estate</option><option>Business</option><option>Contractor</option><option>Church or school</option></select></div>
-          </div>
-          <div className="tableWrap">
-            <table className="dataTable">
-              <thead><tr><th>Customer</th><th>Primary contact</th><th>Jobs</th><th>Lifetime value</th><th>Status</th></tr></thead>
-              <tbody>
-                {customers.map((customer) => (
-                  <tr key={customer.name}>
-                    <td><strong>{customer.name}</strong><small>{customer.type}</small></td>
-                    <td><strong>{customer.contact}</strong><small>{customer.email} · {customer.phone}</small></td>
-                    <td>{customer.jobs}</td><td>{customer.value}</td><td><span className={`statusPill ${customer.status === "Lead" ? "warning" : "success"}`}>{customer.status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
+        <CustomerTable customers={customers} live query={query} />
         <aside className="panel" id="new-customer">
           <div className="panelHeader"><div><p className="eyebrow">New account</p><h2>Add customer</h2></div></div>
-          <form className="stackedForm">
-            <label>Business or customer name<input name="name" placeholder="Example: Coastal Realty Group" /></label>
-            <label>Customer type<select name="type"><option>Real estate brokerage</option><option>Individual real estate agent</option><option>Local business</option><option>Builder or contractor</option><option>Church or school</option><option>Other</option></select></label>
-            <div className="formRow"><label>Contact name<input name="contact" /></label><label>Phone<input name="phone" type="tel" /></label></div>
-            <label>Email<input name="email" type="email" /></label>
-            <label>Notes<textarea name="notes" rows="4" placeholder="Brand colors, preferred products, tax status, delivery notes..." /></label>
-            <button className="button primary" type="button">Save customer</button>
-            <p className="formNote">The form is visual only until Supabase is connected.</p>
-          </form>
+          <AddCustomerForm />
         </aside>
       </section>
     </main>
