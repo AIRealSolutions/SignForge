@@ -70,6 +70,21 @@ It writes `gs24-probe-<date>.txt` in the current folder. Send that file to Claud
 | Whether CUPS is involved | `lpstat -v`, whether CUPS is installed |
 | Kernel messages | `dmesg` lines about USB and `usblp` |
 
+## Probe results (Marc's Pi, 2026-12-10)
+
+- Pi: Raspberry Pi 3 Model B+ (1 GB), Debian 13 (trixie) 64-bit, user `govhome`.
+- GS-24 found: USB `0b75:0405` "Roland DG GS-24", printer class 7, bidirectional,
+  bulk endpoints, kernel driver `usblp`, device file **`/dev/usb/lp0`** (owner
+  `root:lp`, mode 660). This is the engine's default device, so no `--device`
+  is needed.
+- `govhome` was **not** in the `lp` group at probe time: run
+  `sudo usermod -aG lp $USER` and log out and back in before the test cut.
+- CUPS is installed with no printers. Do not add the GS-24 as a CUPS printer;
+  the engine writes to `/dev/usb/lp0` directly.
+- A Pi 3B+ has 1 GB of memory: if `cargo build --release` stops with
+  "killed" or an out-of-memory error, run `cargo build --release -j 1`
+  (slower, about 30–60 minutes).
+
 ## Step 3: the first test cut (Milestone 7, adapter built 2026-12-11)
 
 The `roland-gs24` adapter is built. It sends Roland CAMM-GL III mode 2 (HP-GL
