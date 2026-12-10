@@ -27,7 +27,8 @@ function EpsDetails({ info, hasPreview }) {
       {info.creator && <span>Made in {info.creator}</span>}
       {info.spotColors.length > 0 && <span>Spot colors: {info.spotColors.join(", ")}</span>}
       {info.processColors.length > 0 && <span>Process: {info.processColors.join(", ")}</span>}
-      <span>{hasPreview ? "Preview is the small picture saved inside the EPS." : "No preview inside: open it in Illustrator, CorelDRAW or Inkscape."}</span>
+      <span>{hasPreview ? "Preview is the small picture saved inside the EPS." : "No preview inside this EPS."}</span>
+      <span>To edit or cut it: download it, open it in Illustrator, CorelDRAW or Inkscape, save it as SVG or PDF, and add that file here.</span>
     </small>
   );
 }
