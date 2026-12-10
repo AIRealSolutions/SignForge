@@ -13,7 +13,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 **Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Marc ran the schema SQL in that project on 2026-12-10 (reported by Marc; Claude still cannot reach the project to verify). Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
 
-**Current focus:** item 1c (Supabase URL settings), then item 1d: sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
+**Built and waiting to be tried:** login, Customers and the new **Quotes** pages (quotes are on the branch, not yet merged; see item 1e). **Current focus:** item 1c (Supabase URL settings), then item 1d: sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
 
 **Waiting on Marc** (most urgent first):
 
@@ -23,6 +23,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | 1b | ~~Supabase values in Vercel~~ (done 2026-12-10, Production only; tick Preview too if branch previews should log in) | — | — | — |
 | 1c | In Supabase → Authentication → URL Configuration, set **Site URL** to the live SignForge address and add `https://<live address>/auth/confirm` to **Redirect URLs**. | Supabase dashboard | 3 min | Sign-up confirmation emails link back to SignForge |
 | 1d | After the production deploy of 2026-12-10 finishes: go to `/login`, create an account, confirm the email, create the shop and add a test customer. Report any error to Claude. | Phone or computer | 10 min | Confirms login and live data work end to end |
+| 1e | Merge branch `claude/plan-progress-review-r4t5lx` into `main` (Quotes page), then on the live site: open a quote, click **Load starter catalog**, add lines, accept the quote. Report any error to Claude. | GitHub + live site | 15 min | Confirms quotes → orders work end to end |
 | 2 | Open the live site (merged to `main` on 2026-12-10, so Vercel should have deployed it). Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
 | 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
 | 4 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
@@ -40,7 +41,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
 | Roland GS-24 | ⬜ | Not investigated on hardware yet (Waiting on Marc #4). |
-| Tests | ✅ | `npm test`: 31 web tests (export, parser, schema, database, customer validation, login redirects). `cargo test` in `engine/`: 22 tests. |
+| Tests | ✅ | `npm test`: 42 web tests (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
 ## Web application: `apps/web`
@@ -51,7 +52,8 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | `/dashboard` | Stat cards, job table and pipeline counts (static sample data) |
 | `/login` | Sign in / create account. Explains what is missing while Supabase is not configured. |
 | `/customers` | Without Supabase: fictional sample data with a banner. With Supabase: requires login, offers "Create your shop" for new users, then lists, searches and adds customers and changes status inline. |
-| `/quotes` | Quote builder layout with sample line items and recent quotes (static, form not wired up) |
+| `/quotes` | Without Supabase: fictional sample quotes. With Supabase: the shop's quotes with totals and pipeline metrics, plus a New quote form (customer, title, due date, sales tax %). |
+| `/quotes/[id]` | Quote builder: add lines from the catalog (price fills in) or custom, remove lines, subtotal/tax/total, mark sent/declined/expired/back to draft, accept with a deposit % (creates the order via `accept_quote()`), order summary once accepted. Empty catalog shows **Load starter catalog**. |
 | `/design` | Interactive editor (sizes, text, shapes, drag, layers, mirror, safe area, drafts, SVG export) plus the **Production export** panel |
 | `/design/templates` | Phase 1 template library (static cards) |
 | `/production/virtual-cutter` | Loads a v0.1 job (from a file, pasted, or sent by the Design Studio), verifies the checksum and plays the cut plan back |
@@ -73,9 +75,9 @@ Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching t
 | --- | --- | --- |
 | 1 | Authentication and multi-tenant organizations | 🟡 Schema, RLS, login page and create-your-shop built; needs the Supabase project |
 | 2 | Customer CRM | 🟡 Live page built (list, search, add, status); needs the Supabase project; no edit/delete yet |
-| 3 | Real-estate sign product catalog | 🟡 Schema + 10-item seed catalog; no catalog page |
-| 4 | Quote creation and acceptance | 🟡 Schema, totals view and `accept_quote()`; page is a static mock |
-| 5 | Order conversion | 🟡 `accept_quote()` creates the order with deposit; no page |
+| 3 | Real-estate sign product catalog | 🟡 One-click starter catalog (10 products) used by quotes; no page to edit products yet |
+| 4 | Quote creation and acceptance | 🟡 Live list and builder built (needs merge + live test) |
+| 5 | Order conversion | 🟡 Accepting a quote creates the order with its deposit; order summary on the quote; no Orders page yet |
 | 6 | Artwork upload and versioning | 🟡 Immutable `artwork_versions` table; no upload UI or storage bucket yet |
 | 7 | Proof comments and approval | 🟡 `proofs` table with recorded, final approvals; no proof page |
 | 8 | Deposit-ready payment architecture | 🟡 Orders track deposit required and amount paid; no Stripe |
@@ -114,13 +116,14 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 1. ~~Apply the schema~~ (Marc, 2026-12-10). Still to do: Supabase security advisors (needs Claude access, Waiting on Marc #1).
 2. ~~Login and create-your-shop~~ (built 2026-12-10; verify on the live site once Supabase is set up).
-3. **Quotes page on live data:** build quotes from the catalog, accept a quote into an order. Also customer edit and delete.
+3. ~~Quotes page on live data~~ (built 2026-12-10). Still to do: customer edit/delete, product catalog page, printable/emailable quote for customers.
 4. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
 5. **Production board:** Kanban of `production_jobs`; create jobs from approved proofs.
 6. Roland GS-24 investigation (Milestone 6) when Marc has time at the cutter.
 
 ## Build log
 
+- **2026-12-10: Quotes on live data.** Quotes list and builder, starter catalog, accept-to-order with deposit. 11 new tests. Browser-tested without Supabase (sample data, login redirects, 404 for bad IDs); the live builder has not been tried against the real project yet.
 - **2026-12-10: login merged to `main`.** Supabase values set in Vercel (Production). Tests (31 web, 22 engine) and build passed before the merge.
 - **2026-12-10: schema applied.** Marc ran the migration and seed in the SQL Editor of `ebtfpimmkbcqjeyjjygj`.
 - **2026-12-10: login and live Customers page.** Supabase Auth with server actions, confirmation and sign-out routes, session proxy (Next.js 16 `proxy.js`), create-your-shop, customer list/search/add/status. Falls back to fictional sample data when Supabase is not configured. 7 new tests; browser-tested in both modes.
