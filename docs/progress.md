@@ -11,15 +11,15 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 ## For the schedule agent
 
-**Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Claude still cannot reach that project (item 1 below), so the schema is **not applied** yet. Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
+**Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Marc ran the schema SQL in that project on 2026-12-10 (reported by Marc; Claude still cannot reach the project to verify). Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
 
-**Current focus once unblocked:** apply the schema, then sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
+**Current focus:** finish items 1b–1d below, then sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
 
 **Waiting on Marc** (most urgent first):
 
 | # | Task | Where | Time | Unblocks |
 | --- | --- | --- | --- | --- |
-| 1 | **Give Claude access to Supabase project `ebtfpimmkbcqjeyjjygj`.** Claude's Supabase connection can't see it (permission denied; it is probably in a different Supabase organization). Either reconnect the Supabase connector in Claude settings and include that project's organization, **or** paste `supabase/migrations/20261209000000_mvp1_core.sql` into that project's SQL Editor and run it, then tell Claude. | Claude settings or Supabase dashboard | 5–10 min | Live data, login, everything in MVP 1 |
+| 1 | Optional: give Claude access to project `ebtfpimmkbcqjeyjjygj` (reconnect the Supabase connector with that project's organization, or transfer the project into the main organization). Lets Claude verify the schema, run Supabase's security advisors and apply future migrations itself. | Claude settings or Supabase dashboard | 5–10 min | Claude can manage the database directly |
 | 1b | Copy the project's publishable key (Project Settings → API Keys, starts with `sb_publishable_`) into Vercel as `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and set `NEXT_PUBLIC_SUPABASE_URL` to the project URL, then **redeploy** (the values are read at build time). See `apps/web/.env.example`. | Supabase + Vercel dashboards | 5 min | Login and the live Customers page switch on |
 | 1c | In Supabase → Authentication → URL Configuration, set **Site URL** to the live SignForge address and add `https://<live address>/auth/confirm` to **Redirect URLs**. | Supabase dashboard | 3 min | Sign-up confirmation emails link back to SignForge |
 | 1d | Merge branch `claude/plan-progress-review-r4t5lx` into `main` (login and live Customers page) | GitHub | 5 min | Deploys the login |
@@ -32,7 +32,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Area | Status | Notes |
 | --- | --- | --- |
 | Web app shell (Next.js App Router) | 🟡 | Builds cleanly (8 static routes), and the navigation renders. Dependencies are pinned with a lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
-| Database schema (Supabase) | 🟡 | MVP 1 migration written and tested locally (`supabase/`). **Not applied to project `ebtfpimmkbcqjeyjjygj` yet.** |
+| Database schema (Supabase) | ✅ | MVP 1 migration and seed applied by Marc to project `ebtfpimmkbcqjeyjjygj` via the SQL Editor on 2026-12-10 (not verified by Claude). Tested locally in PGlite. |
 | Login (Supabase Auth) | 🟡 | Email/password sign-in and sign-up, email confirmation route, sign-out, header account menu, session-refresh proxy. Tested in the browser against an unreachable Supabase address only; **not yet tested against the real project**. |
 | Design Studio | 🟡 | Editor plus **production-job export**: text converted to outlines, one vinyl color per job, SHA-256, approval recorded, sends straight to the Virtual Cutter. Uses 4 open-license fonts. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
@@ -112,7 +112,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 ## Next steps (in order)
 
-1. **Apply the schema** to project `ebtfpimmkbcqjeyjjygj` (blocked on Waiting on Marc #1). Run Supabase's security advisors afterwards.
+1. ~~Apply the schema~~ (Marc, 2026-12-10). Still to do: Supabase security advisors (needs Claude access, Waiting on Marc #1).
 2. ~~Login and create-your-shop~~ (built 2026-12-10; verify on the live site once Supabase is set up).
 3. **Quotes page on live data:** build quotes from the catalog, accept a quote into an order. Also customer edit and delete.
 4. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
@@ -121,6 +121,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 ## Build log
 
+- **2026-12-10: schema applied.** Marc ran the migration and seed in the SQL Editor of `ebtfpimmkbcqjeyjjygj`.
 - **2026-12-10: login and live Customers page.** Supabase Auth with server actions, confirmation and sign-out routes, session proxy (Next.js 16 `proxy.js`), create-your-shop, customer list/search/add/status. Falls back to fictional sample data when Supabase is not configured. 7 new tests; browser-tested in both modes.
 - **2026-12-10: merged to `main`.** All work through the database schema is on `main`; tests (24 web, 22 engine) and the production build passed before the merge.
 - **2026-12-10: Supabase project chosen** (`ebtfpimmkbcqjeyjjygj`). Not reachable from Claude's session yet, so the schema is not applied. Added `apps/web/.env.example`.
