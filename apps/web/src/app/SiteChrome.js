@@ -2,9 +2,14 @@
 
 import { usePathname } from "next/navigation";
 
-/** Hides the shop's navigation on pages meant for customers (proof links). */
-export default function SiteChrome({ children }) {
+/**
+ * Hides the shop's staff navigation on pages meant for customers: proof links,
+ * the Start your project form, and the shop's own home page (signandscreen.com)
+ * for visitors who are not signed in.
+ */
+export default function SiteChrome({ children, publicHome = false }) {
   const pathname = usePathname();
-  if (pathname?.startsWith("/p/")) return null;
+  if (pathname?.startsWith("/p/") || pathname === "/start") return null;
+  if (publicHome && pathname === "/") return null;
   return children;
 }

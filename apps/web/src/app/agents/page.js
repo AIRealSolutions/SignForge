@@ -26,8 +26,11 @@ async function loadChoices(shop) {
   };
 }
 
-export default async function AgentsPage() {
+export default async function AgentsPage({ searchParams }) {
   const shop = await getShopContext("/agents");
+  // The receptionist's "Send to the Design agent" link fills in the brief.
+  const params = (await searchParams) || {};
+  const startBrief = String(params.brief || "").slice(0, 1500);
   const keyMissing = !process.env.ANTHROPIC_API_KEY;
   const choices = shop ? await loadChoices(shop) : { orders: [], customers: [] };
 
@@ -51,7 +54,7 @@ export default async function AgentsPage() {
             <h2>Ask for a first draft</h2>
           </div>
         </div>
-        <DesignAgentForm customers={choices.customers} enabled={Boolean(shop) && !keyMissing} keyMissing={Boolean(shop) && keyMissing} orders={choices.orders} />
+        <DesignAgentForm customers={choices.customers} startBrief={startBrief} startCustomerId={choices.customers.some((c) => c.id === params.customer) ? params.customer : ""} enabled={Boolean(shop) && !keyMissing} keyMissing={Boolean(shop) && keyMissing} orders={choices.orders} />
       </section>
 
       <section className="panel agentPanel" id="sales">
@@ -84,6 +87,7 @@ export default async function AgentsPage() {
             <p className="agentRole">{agent.role}</p>
             <p>{agent.does}</p>
             <p className="formNote">{agent.never}</p>
+            {agent.href && <a className="button secondary compact" href={agent.href}>Open the inbox</a>}
           </article>
         ))}
       </section>

@@ -38,11 +38,12 @@ function sampleData() {
 
 async function loadShop(shop) {
   const { supabase, organizationId } = shop;
-  const [quotes, orders, customerCount, productCount] = await Promise.all([
+  const [quotes, orders, customerCount, productCount, intakes] = await Promise.all([
     supabase.from("quotes").select("id, number, title, status, customer_id, created_at, sent_at").eq("organization_id", organizationId).in("status", ["draft", "sent"]).order("created_at", { ascending: false }).limit(200),
     supabase.from("orders").select("id, number, status, customer_id, total, amount_paid, due_date, created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }).limit(300),
     supabase.from("customers").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
     supabase.from("products").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
+    supabase.from("client_intakes").select("id, status, source, business_name, project, created_at").eq("organization_id", organizationId).eq("status", "new").order("created_at", { ascending: false }).limit(50),
   ]);
   const quoteRows = check(quotes, "quotes");
   const orderRows = check(orders, "orders");
@@ -60,6 +61,8 @@ async function loadShop(shop) {
     quoteTotals: Object.fromEntries(check(totals, "quote totals").map((row) => [row.quote_id, row.total])),
     orders: orderRows,
     proofs: check(proofs, "proofs"),
+    // Empty until the 2026-12-11 database update is run.
+    intakes: intakes.error ? [] : intakes.data,
     customerCount: customerCount.count ?? 0,
     productCount: productCount.count ?? 0,
   };
@@ -67,6 +70,7 @@ async function loadShop(shop) {
 
 const KIND_LABEL = {
   overdue: "Past due",
+  intake: "New client",
   changes: "Customer replied",
   cut: "Ready to cut",
   design: "Needs artwork",
@@ -75,7 +79,7 @@ const KIND_LABEL = {
   "draft-quote": "Draft quote",
   "follow-quote": "Follow up",
 };
-const KIND_PILL = { overdue: "danger", changes: "warning", cut: "success", design: "info", pickup: "success", "follow-proof": "warning", "draft-quote": "", "follow-quote": "warning" };
+const KIND_PILL = { intake: "info", overdue: "danger", changes: "warning", cut: "success", design: "info", pickup: "success", "follow-proof": "warning", "draft-quote": "", "follow-quote": "warning" };
 
 export default async function DashboardPage() {
   const shop = await getShopContext("/dashboard");

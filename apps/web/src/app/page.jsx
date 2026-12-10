@@ -1,3 +1,7 @@
+import { createSupabaseServerClient, getCurrentUser } from "../lib/supabase/server";
+import { getPublicShop } from "../lib/supabase/publicShop";
+import ShopLanding from "./ShopLanding";
+
 const modules = [
   {
     title: "Design Studio",
@@ -37,7 +41,16 @@ const modules = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage({ searchParams }) {
+  // On a shop's own web address (signandscreen.com), or with ?shop=<slug>,
+  // the home page is that shop's page for its clients.
+  const slug = (await searchParams)?.shop;
+  const shop = await getPublicShop(slug || null);
+  if (shop) {
+    const supabase = await createSupabaseServerClient();
+    const signedIn = Boolean(await getCurrentUser(supabase));
+    return <ShopLanding shop={shop} signedIn={signedIn} startHref={slug ? `/start?shop=${encodeURIComponent(shop.slug)}` : "/start"} />;
+  }
   return (
     <main>
       <section className="hero">

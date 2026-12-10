@@ -33,12 +33,12 @@ function Result({ state }) {
   );
 }
 
-export default function DesignAgentForm({ orders, customers, enabled, keyMissing }) {
+export default function DesignAgentForm({ orders, customers, enabled, keyMissing, startBrief = "", startCustomerId = "" }) {
   const [state, action, pending] = useActionState(runDesignAgentAction, null);
-  const [brief, setBrief] = useState("");
+  const [brief, setBrief] = useState(startBrief);
   const [productKey, setProductKey] = useState("18x24");
   const [orderId, setOrderId] = useState("");
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(startCustomerId);
   const disabled = !enabled || pending;
 
   return (

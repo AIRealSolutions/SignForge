@@ -52,3 +52,5 @@ export function isMissingSchema(error) {
 }
 
 export const SCHEMA_UPDATE_MESSAGE = "The database needs the 2026-12-10 update (designs and proofs). Run supabase/migrations/20261210000000_designs_and_proofs.sql in the Supabase SQL Editor.";
+
+export const INTAKE_UPDATE_MESSAGE = "The database needs the 2026-12-11 update (client onboarding). Run supabase/migrations/20261211000000_client_intake.sql in the Supabase SQL Editor.";

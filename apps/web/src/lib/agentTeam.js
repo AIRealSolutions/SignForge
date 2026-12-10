@@ -3,6 +3,15 @@
 
 export const AGENT_TEAM = [
   {
+    key: "reception",
+    name: "Receptionist",
+    role: "Client onboarding",
+    status: "ready",
+    href: "/intake",
+    does: "Takes in new clients from your Start your project page (or your notes from a call), looks at the logos and photos they send, and writes the designer's brief: wording, brand colors, style, what each file shows, and what to ask the client. One click sends it to the Design agent.",
+    never: "Never replies to the client or quotes a price. Flags any phone number the client did not give you.",
+  },
+  {
     key: "design",
     name: "Design",
     role: "Graphic designer",

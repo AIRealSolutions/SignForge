@@ -55,6 +55,7 @@ let shopB;
 before(async () => {
   db = new PGlite();
   await db.exec(SUPABASE_STUB);
+  await db.exec(fs.readFileSync(path.resolve(supabaseDir, "../scripts/local-supabase/storage-stub.sql"), "utf8"));
   for (const file of migrations) await db.exec(fs.readFileSync(path.join(supabaseDir, "migrations", file), "utf8"));
   await db.exec(fs.readFileSync(path.join(supabaseDir, "seed.sql"), "utf8"));
 

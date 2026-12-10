@@ -24,6 +24,7 @@ sleep 2
 psql_run() { psql -h /tmp -p 54329 -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 if [ "${fresh:-0}" = 1 ]; then
   psql_run -f "$here/stub.sql"
+  psql_run -f "$here/storage-stub.sql"
   for f in "$repo"/supabase/migrations/*.sql; do psql_run -f "$f"; done
   psql_run -f "$repo/supabase/seed.sql"
 fi

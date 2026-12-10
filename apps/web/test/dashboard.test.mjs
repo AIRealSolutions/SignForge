@@ -71,3 +71,18 @@ test("the to-do list puts overdue work and customer replies first", () => {
   assert.equal(result.stats.waitingOnCustomers.stale, 1);
   assert.equal(result.stats.openOrders.overdue, 1);
 });
+
+test("new client requests show near the top of the to-do list", () => {
+  const now = new Date("2026-12-10T15:00:00Z");
+  const result = summarize({
+    now,
+    intakes: [
+      { id: "i1", status: "new", source: "web", business_name: "Cape Fear Coffee", project: "Window lettering for the new shop" },
+      { id: "i2", status: "archived", source: "web", business_name: "Spam", project: "x" },
+    ],
+    orders: [{ id: "o1", number: "SO-1", status: "awaiting_artwork", customer_id: "c1", due_date: "2026-12-01" }],
+  });
+  assert.deepEqual(result.attention.map((item) => item.kind), ["overdue", "intake", "design"]);
+  assert.equal(result.attention[1].href, "/intake/i1");
+  assert.equal(result.attention[1].detail, "From your website · Window lettering for the new shop");
+});

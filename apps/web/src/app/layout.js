@@ -1,6 +1,8 @@
 import "./globals.css";
 import AccountMenu from "./AccountMenu";
 import SiteChrome from "./SiteChrome";
+import { createSupabaseServerClient, getCurrentUser } from "../lib/supabase/server";
+import { getPublicShop } from "../lib/supabase/publicShop";
 
 export const metadata = {
   title: "SignForge",
@@ -9,6 +11,7 @@ export const metadata = {
 
 const navigation = [
   ["Dashboard", "/dashboard"],
+  ["Inbox", "/intake"],
   ["Customers", "/customers"],
   ["Quotes", "/quotes"],
   ["Products", "/products"],
@@ -18,11 +21,15 @@ const navigation = [
   ["Virtual Cutter", "/production/virtual-cutter"],
 ];
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  // On a shop's web address the home page belongs to its clients: no staff
+  // menu there unless a staff member is signed in.
+  const shop = await getPublicShop(null);
+  const publicHome = Boolean(shop) && !(await getCurrentUser(await createSupabaseServerClient()));
   return (
     <html lang="en">
       <body>
-        <SiteChrome>
+        <SiteChrome publicHome={publicHome}>
         <header className="siteHeader">
           <a className="brand" href="/">
             <span className="brandMark">SF</span>

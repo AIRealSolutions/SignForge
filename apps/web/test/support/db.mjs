@@ -25,6 +25,7 @@ export async function openDatabase(userIds) {
     alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
     alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
   `);
+  await db.exec(fs.readFileSync(path.resolve(supabaseDir, "../scripts/local-supabase/storage-stub.sql"), "utf8"));
   for (const id of userIds) await db.query("insert into auth.users (id) values ($1)", [id]);
   const migrations = fs.readdirSync(path.join(supabaseDir, "migrations")).filter((f) => f.endsWith(".sql")).sort();
   for (const file of migrations) await db.exec(fs.readFileSync(path.join(supabaseDir, "migrations", file), "utf8"));

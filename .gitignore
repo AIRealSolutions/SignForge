@@ -16,3 +16,4 @@ coverage/
 engine/target/
 gs24-probe-*.txt
 scripts/local-supabase/.bin/
+scripts/local-supabase/.files/

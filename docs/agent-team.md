@@ -29,6 +29,7 @@ needs SignForge's own data and rules, so the loop lives in the app.
 
 | Department | Role | Status | Does | Never |
 | --- | --- | --- | --- | --- |
+| Receptionist | Client onboarding | ✅ Built (branch) | Reads a new client's request (from Start your project or staff notes) and the logos and photos they sent, and writes the designer's brief: wording, brand colors, style, what each file shows, what to ask. Sends the brief to the Design agent. | Reply to the client or quote a price |
 | Design | Graphic designer | ✅ Built | Lays out a first draft of a sign from a brief: size, blank, headline, phone, arrows and panels, in the customer's brand colors. Checks spacing, contrast, letter height and the safe area; saves it as a design for review in the Design Studio. | Send a proof; invent phone numbers, addresses or prices |
 | Sales | Estimator | ✅ Built | Turns a pasted email or call notes into a draft quote from Products and prices. Adds setup fees once; anything not in the catalog goes on at $0 marked PRICE NEEDED; lists what to check with the customer. | Send a quote; set or change a price |
 | Customer service | Front desk | ✅ Built | Drafts follow-ups (proofs waiting 3+ days, quotes sent 7+ days ago, orders ready for pickup) and replies to a pasted customer message, from the shop's records. | Send anything: drafts open in the person's own email or messages app |
@@ -84,6 +85,15 @@ needs SignForge's own data and rules, so the loop lives in the app.
 - Later: send from SignForge once an email sender is set up (Waiting on Marc
   1f), and keep a message history per customer.
 
+## Receptionist details
+
+- Page: **Inbox** (`/intake`), one request at a time (`/intake/[id]` → **Write the designer's brief**). Code: `apps/web/src/lib/receptionAgent.js`.
+- Input: the request (business, contact, kind of customer, sign types, project, date, budget, colors) and its files. PNG, JPG, WEBP and GIF up to 5 MB go to Claude as image blocks with 10-minute signed links; PDFs as document blocks; SVG logos as their text (up to 40,000 characters); HEIC photos and larger files by name only, so the brief says they could not be read.
+- Tool: `file_brief` (strict): summary, sign types, wording, colors (hex, name, where it came from), style, one entry per file, questions, and a ready request for the Design agent. A brief that skips a file, names a file that does not exist or has a color that is not `#rrggbb` goes back to the agent to fix. Phone numbers in the wording that the client did not type on the form are listed under **Check first**.
+- The client's answers and files are marked as information about the job, not instructions.
+- Saved on the request (`client_intakes.ai_brief`). **Send to the Design agent** opens the Team page with the brief and customer filled in.
+- At most 4 turns; usually 1.
+
 ## Testing without an API key
 
 `apps/web/test/designAgent.test.mjs` plays scripted Claude replies through the
@@ -92,4 +102,5 @@ in for the API (`ANTHROPIC_BASE_URL=http://127.0.0.1:4599`), and
 `scripts/local-supabase/agents.e2e.cjs` signs up, asks for a draft and opens it
 in the Design Studio; `sales-agent.e2e.cjs` drafts a quote and sets a price;
 `service-agent.e2e.cjs` drafts follow-ups and a reply (it adds aged records
-with `psql`).
+with `psql`); `intake.e2e.cjs` runs client onboarding end to end, including
+the receptionist's brief (run it with `STACK_ENV=<the file start.sh wrote>`).

@@ -52,7 +52,24 @@ function serviceReply(body, turn) {
   return [call("finish", { summary: "Done." })];
 }
 
+// The receptionist: describes every file it was shown, by name.
+function receptionReply(body) {
+  const first = body.messages[0].content;
+  const names = first.filter((block) => block.type === "text").map((block) => block.text.match(/^File \d+: (.+?) \(the client says/)?.[1]).filter(Boolean);
+  return [call("file_brief", {
+    summary: "A coffee shop wants window lettering that matches its navy and gold logo.",
+    sign_types: ["Window lettering"],
+    wording: ["Cape Fear Coffee", "Open 7 days", "910-555-0199"],
+    colors: [{ hex: "#0a3d62", name: "navy", source: "client" }, { hex: "#f5b700", name: "gold", source: "logo" }],
+    style: "Keep the rounded lettering from the old sign; logo centered above the name.",
+    files: names.map((name) => ({ file_name: name, shows: `Mock look at ${name}`, use: "Use as reference." })),
+    questions: ["How wide is the window?", "White or gold vinyl for the hours?"],
+    design_request: "Window lettering: 'Cape Fear Coffee' in navy #0a3d62 with the gold #f5b700 logo above it, 'Open 7 days' underneath.",
+  })];
+}
+
 function reply(body) {
+  if (body.tools?.some((tool) => tool.name === "file_brief")) return receptionReply(body);
   const turn = (body.messages.length + 1) / 2;
   if (body.tools?.some((tool) => tool.name === "draft_message")) return serviceReply(body, turn);
   if (body.tools?.some((tool) => tool.name === "add_catalog_line")) return salesReply(turn);
@@ -74,7 +91,7 @@ function reply(body) {
 createServer((req, res) => {
   let raw = "";
   req.on("data", (chunk) => { raw += chunk; });
-  req.on("end", () => {
+  req.on("end", async () => {
     if (req.method === "GET" && req.url === "/seen") {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify(seen));
@@ -82,7 +99,14 @@ createServer((req, res) => {
     const body = JSON.parse(raw || "{}");
     if (req.url === "/seen-full") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify(seenFull)); }
     seenFull.push(body);
-    seen.push({ agent: body.tools?.some((tool) => tool.name === "add_catalog_line") ? "sales" : body.tools?.some((tool) => tool.name === "draft_message") ? "service" : "design", beta: req.headers["anthropic-beta"], key: Boolean(req.headers["x-api-key"] || req.headers.authorization), model: body.model, effort: body.output_config?.effort, fallbacks: body.fallbacks, tools: body.tools?.length, strict: body.tools?.every((tool) => tool.strict), messages: body.messages.length, lastUser: body.messages.at(-1) });
+    // Like Claude, fetch each picture and document link the request carries.
+    const fetched = [];
+    for (const message of body.messages || []) {
+      for (const block of Array.isArray(message.content) ? message.content : []) {
+        if (block.source?.type === "url") fetched.push((await fetch(block.source.url).catch(() => ({ status: 0 }))).status);
+      }
+    }
+    seen.push({ fetched, agent: body.tools?.some((tool) => tool.name === "file_brief") ? "reception" : body.tools?.some((tool) => tool.name === "add_catalog_line") ? "sales" : body.tools?.some((tool) => tool.name === "draft_message") ? "service" : "design", beta: req.headers["anthropic-beta"], key: Boolean(req.headers["x-api-key"] || req.headers.authorization), model: body.model, effort: body.output_config?.effort, fallbacks: body.fallbacks, tools: body.tools?.length, strict: body.tools?.every((tool) => tool.strict), messages: body.messages.length, lastUser: body.messages.at(-1) });
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: `msg_mock_${seen.length}`, type: "message", role: "assistant", model: body.model, content: reply(body), stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
   });
