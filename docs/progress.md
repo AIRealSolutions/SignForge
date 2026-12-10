@@ -21,10 +21,9 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | --- | --- | --- | --- | --- |
 | 1 | **Give Claude access to Supabase project `ebtfpimmkbcqjeyjjygj`.** Claude's Supabase connection can't see it (permission denied; it is probably in a different Supabase organization). Either reconnect the Supabase connector in Claude settings and include that project's organization, **or** paste `supabase/migrations/20261209000000_mvp1_core.sql` into that project's SQL Editor and run it, then tell Claude. | Claude settings or Supabase dashboard | 5–10 min | Live data, login, everything in MVP 1 |
 | 1b | Copy the project's publishable key (Project Settings → API Keys, starts with `sb_publishable_`) into Vercel as `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and set `NEXT_PUBLIC_SUPABASE_URL` to the project URL. See `apps/web/.env.example`. | Supabase + Vercel dashboards | 5 min | Login page can talk to Supabase |
-| 2 | Review and merge branch `claude/plan-progress-review-r4t5lx` into `main` on GitHub (10 commits: fixes, engine v0.3, production export, database schema) | Computer | 15 min | Vercel deploys the new Design Studio export and the nav fix |
-| 3 | After the merge, open the live site. Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
-| 4 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
-| 5 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
+| 2 | Open the live site (merged to `main` on 2026-12-10, so Vercel should have deployed it). Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
+| 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
+| 4 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
 
 ## Snapshot
 
@@ -37,7 +36,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Production contract v0.1 | ✅ | JSON Schema, sample job, and schema tests (valid jobs pass, broken ones are rejected). |
 | Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
-| Roland GS-24 | ⬜ | Not investigated on hardware yet (Waiting on Marc #5). |
+| Roland GS-24 | ⬜ | Not investigated on hardware yet (Waiting on Marc #4). |
 | Tests | ✅ | `npm test`: 24 web tests (export, parser, schema, database). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
@@ -57,7 +56,7 @@ Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching t
 
 ### Known issues
 
-1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused (Waiting on Marc #4).
+1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused (Waiting on Marc #3).
 2. No lint or browser (Playwright) tests in the repo yet. Unit and database tests run with `node --test`.
 3. Real contact details (name, email, phone) are still in the static sample pages and the editor's starting design. They disappear from the pages once those read from Supabase.
 4. The web Virtual Cutter does not draw the weed border or apply rotation to fit the roll; the engine does. Its estimates can differ slightly from `signforge-engine simulate`.
@@ -93,7 +92,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 | 3. Linux CLI | ✅ | All planned commands plus `approve`, `run`, `pause`, `resume`, `cancel`. |
 | 4. Local queue (SQLite) | ✅ | Allowed transitions enforced; re-import refused once approved. |
 | 5. Fake plotter adapter | ✅ | Command logs with pause, resume and cancel. |
-| 6. Roland communication investigation | ⬜ | Needs Marc at the GS-24 (Waiting on Marc #5) |
+| 6. Roland communication investigation | ⬜ | Needs Marc at the GS-24 (Waiting on Marc #4) |
 | 7. Roland GS-24 adapter | ⬜ | After 6 |
 | 8. Local web dashboard | ⬜ | |
 | 9. Cloud connection | ⬜ | Needs the Supabase project; `production_jobs` table is ready for it |
@@ -117,6 +116,7 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 
 ## Build log
 
+- **2026-12-10: merged to `main`.** All work through the database schema is on `main`; tests (24 web, 22 engine) and the production build passed before the merge.
 - **2026-12-10: Supabase project chosen** (`ebtfpimmkbcqjeyjjygj`). Not reachable from Claude's session yet, so the schema is not applied. Added `apps/web/.env.example`.
 - **2026-12-09: database schema.** Supabase migration for MVP 1 with RLS, `accept_quote()`, proof and production guards, and an audit log. Demo seed catalog. 10 database tests run in PGlite. Not yet applied to a project.
 - **2026-12-09: Design Studio production export.** Text outlined with opentype.js and bundled OFL fonts (Archivo Black, Arimo, Anton, Gelasio replace Arial Black, Arial, Impact, Georgia). Per-color cut SVG, SHA-256, approval capture, hand-off to the Virtual Cutter (now with checksum check and curve support). Browser-tested end to end. Engine accepts the schema's `local_path` source kind.
