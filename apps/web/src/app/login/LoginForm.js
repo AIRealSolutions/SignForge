@@ -13,6 +13,7 @@ export default function LoginForm({ next }) {
   return (
     <>
     <h1 className="pageTitle">{mode === "signin" ? "Sign in" : "Create account"}</h1>
+    {mode === "signup" && <p className="formNote">Accounts are for sign shop owners and staff. Clients send their projects without one.</p>}
     <form action={mode === "signin" ? signInAction : signUpAction} className="stackedForm">
       <input name="next" type="hidden" value={next} />
       <label>Email<input autoComplete="email" name="email" required type="email" /></label>
@@ -23,7 +24,7 @@ export default function LoginForm({ next }) {
         {pending ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
       </button>
       <button className="linkButton" onClick={() => setMode(mode === "signin" ? "signup" : "signin")} type="button">
-        {mode === "signin" ? "New to SignForge? Create an account" : "Already have an account? Sign in"}
+        {mode === "signin" ? "Setting up your sign shop on SignForge? Create an account" : "Already have an account? Sign in"}
       </button>
     </form>
     </>

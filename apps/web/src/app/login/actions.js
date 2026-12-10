@@ -19,6 +19,7 @@ function friendlyError(error) {
   }
   if (error.message === "Invalid login credentials") return "Email or password is incorrect.";
   if (/email not confirmed/i.test(error.message)) return "Confirm your email first. Check your inbox for the link.";
+  if (/already (been )?registered|already exists|already in use/i.test(error.message)) return "There is already an account with this email. Sign in instead.";
   return error.message;
 }
 

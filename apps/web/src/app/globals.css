@@ -204,9 +204,12 @@ h2 { margin-bottom: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); letter-spacing: -
 .accountMenu span { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .accountLink { color: var(--muted); font-size: .9rem; font-weight: 700; text-decoration: none; }
 .linkButton { padding: 0; border: 0; background: none; color: var(--accent); font-size: .86rem; font-weight: 700; cursor: pointer; text-align: left; }
-.authShell { display: grid; place-items: center; min-height: 60vh; }
+.authShell { display: grid; place-items: center; align-content: center; gap: 1rem; min-height: 60vh; }
 .authPanel { width: min(440px, 100%); }
 .authPanel .pageTitle { margin-bottom: 1.2rem; }
+.clientNotice { border-left: 4px solid var(--accent); }
+.clientNotice h2 { margin: 0 0 .4rem; font-size: 1.15rem; }
+.clientNotice p { margin: 0 0 .8rem; }
 .notConfigured { display: grid; gap: .9rem; }
 .notConfigured code, .formNote code { color: var(--text); font-size: .78rem; }
 .formError { margin: 0; color: #fca5a5; font-size: .84rem; }

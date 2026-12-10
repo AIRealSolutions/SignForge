@@ -45,7 +45,7 @@ export default function ShopSite({ shop, viaSlug, signedIn, current, children })
         </div>
         <div className="shopFooterLinks">
           <span>© {new Date().getFullYear()} {shop.name}</span>
-          <a href={signedIn ? "/dashboard" : "/login?next=/dashboard"}>{signedIn ? "Shop dashboard" : "Staff sign in"}</a>
+          <a href={signedIn ? "/dashboard" : `/login?next=/dashboard${viaSlug ? `&shop=${encodeURIComponent(shop.slug)}` : ""}`}>{signedIn ? "Shop dashboard" : "Staff sign in"}</a>
           <span className="poweredBy">Powered by SignForge</span>
         </div>
       </footer>

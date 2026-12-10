@@ -1,10 +1,47 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CUSTOMER_TYPES, FILE_ACCEPT, FILE_KINDS, MAX_FILES, SIGN_TYPES, checkFile, parseColors } from "../../lib/intake";
 import { typeOf, uploadIntakeFiles } from "./uploadFiles";
 
 let nextKey = 1;
+
+// What a client has typed is kept in their own browser for a few days, so
+// leaving the page (a tap on the wrong link, a dropped connection) loses nothing.
+const DRAFT_DAYS = 3;
+const NOT_SAVED = new Set(["files_picker", "website"]);
+
+export function draftFields(form) {
+  const fields = {};
+  for (const element of form.elements) {
+    if (!element.name || NOT_SAVED.has(element.name) || element.type === "file") continue;
+    if (element.type === "checkbox") {
+      if (element.checked) (fields[element.name] ||= []).push(element.value);
+    } else if (element.value && !(element.name === "customer_type" && element.value === "business")) {
+      fields[element.name] = element.value;
+    }
+  }
+  return fields;
+}
+
+function readDraft(key) {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(key) || "null");
+    if (!saved?.fields || Date.now() - saved.at > DRAFT_DAYS * 86400000) return null;
+    return saved.fields;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(key, fields) {
+  try {
+    if (Object.keys(fields).length) window.localStorage.setItem(key, JSON.stringify({ at: Date.now(), fields }));
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Private browsing or storage full: the form still works, it just is not kept.
+  }
+}
 
 /**
  * The onboarding form. `submit(formData)` saves the request and returns
@@ -12,7 +49,7 @@ let nextKey = 1;
  * the request's private folder in storage, and are recorded on the request.
  * Used on the public "Start your project" page and on the staff New client page.
  */
-export default function IntakeForm({ submit, staff = false, shopName, contactLine, doneHref }) {
+export default function IntakeForm({ submit, staff = false, shopName, contactLine, doneHref, draftKey = null }) {
   const formRef = useRef(null);
   const [files, setFiles] = useState([]);
   const [fileError, setFileError] = useState("");
@@ -20,6 +57,34 @@ export default function IntakeForm({ submit, staff = false, shopName, contactLin
   const [error, setError] = useState("");
   const [phase, setPhase] = useState("form"); // form | sending | done
   const [result, setResult] = useState(null);
+  const [restored, setRestored] = useState(false);
+
+  // Put back what was typed last time (files cannot be kept; they are picked again).
+  useEffect(() => {
+    if (!draftKey || !formRef.current) return;
+    const fields = readDraft(draftKey);
+    if (!fields) return;
+    for (const element of formRef.current.elements) {
+      if (!element.name || NOT_SAVED.has(element.name) || element.name === "brand_colors") continue;
+      const value = fields[element.name];
+      if (element.type === "checkbox") element.checked = Array.isArray(value) && value.includes(element.value);
+      else if (typeof value === "string") element.value = value;
+    }
+    if (typeof fields.brand_colors === "string") setColors(fields.brand_colors);
+    setRestored(true);
+  }, [draftKey]);
+
+  function keepDraft() {
+    if (draftKey && formRef.current) writeDraft(draftKey, draftFields(formRef.current));
+  }
+
+  function startOver() {
+    formRef.current?.reset();
+    setColors("");
+    setFiles([]);
+    setRestored(false);
+    if (draftKey) writeDraft(draftKey, {});
+  }
 
   function addFiles(event) {
     const picked = Array.from(event.target.files || []);
@@ -59,6 +124,7 @@ export default function IntakeForm({ submit, staff = false, shopName, contactLin
       setPhase("form");
       return;
     }
+    if (draftKey) writeDraft(draftKey, {});
     const failed = saved?.intakeId && files.length
       ? await uploadIntakeFiles(saved.intakeId, files, (key, status) => mark(key, { status }))
       : [];
@@ -87,7 +153,13 @@ export default function IntakeForm({ submit, staff = false, shopName, contactLin
   const swatches = parseColors([colors]);
 
   return (
-    <form className="intakeForm" onSubmit={send} ref={formRef}>
+    <form className="intakeForm" onChange={keepDraft} onSubmit={send} ref={formRef}>
+      {restored && (
+        <p className="formNote draftNote" role="status">
+          We kept what you typed last time{files.length ? "" : " (pick your files again)"}.{" "}
+          <button className="linkButton" onClick={startOver} type="button">Start over</button>
+        </p>
+      )}
       <fieldset className="panel" disabled={sending}>
         <legend>{staff ? "Who is the client?" : "About you"}</legend>
         <div className="stackedForm">

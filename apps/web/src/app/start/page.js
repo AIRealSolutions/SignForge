@@ -39,7 +39,7 @@ export default async function StartPage({ searchParams }) {
           <p className="pageIntro">Tell us what you need and send your logo or a photo of a sign you like. A real person reads every request and gets back to you with ideas and a price.</p>
         </header>
         {shop.intake_open
-          ? <IntakeForm contactLine={contactLine(shop)} doneHref={homeHref} shopName={shop.name} submit={submitIntake.bind(null, shop.slug)} />
+          ? <IntakeForm contactLine={contactLine(shop)} doneHref={homeHref} draftKey={`signforge-intake:${shop.slug}`} shopName={shop.name} submit={submitIntake.bind(null, shop.slug)} />
           : <section className="panel"><p className="formNote">We are not taking requests online right now. {contactLine(shop) || "Please contact the shop."}</p></section>}
       </main>
     </ShopSite>
