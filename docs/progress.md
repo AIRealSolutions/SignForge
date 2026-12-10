@@ -55,7 +55,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
 | Orders and proofs | 🟡 | Built (on `main`): `/orders` list with metrics, order detail (status, next step, saved designs, proof history with comments, money), customer proof page `/p/<token>` (no login; watermark, checklist, approve with name and tick, or request changes with a comment), staff can record a phone approval. Approval moves the order to "Artwork approved". SQL applied by Marc 2026-12-10; not yet tried on the live site (Waiting on Marc #0). No emails sent yet; staff copy the link. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
-| Roland GS-24 | 🟡 | **Adapter built and merged to main 2026-12-11, not yet run on the real cutter.** `signforge-engine run --adapter roland-gs24` sends CAMM-GL III mode 2 commands to `/dev/usb/lp0` (or `--device`; a file path writes the commands instead of cutting); pause/cancel lift the blade; speed and force stay on the cutter's panel. `signforge-engine test-cut` cuts a 1 in square, a triangle and an L to check size and mirroring (`--flip-feed` if mirrored). Waiting on Marc #4. |
+| Roland GS-24 | 🟡 | **Adapter merged to main; first test cut succeeded 2026-12-10 (axes correct, no `--flip-feed`).** `signforge-engine run --adapter roland-gs24` sends CAMM-GL III mode 2 commands to `/dev/usb/lp0` (or `--device`; a file path writes the commands instead of cutting); pause/cancel lift the blade; speed and force stay on the cutter's panel. `signforge-engine test-cut` cuts a 1 in square, a triangle and an L to check size and mirroring (`--flip-feed` if mirrored). Waiting on Marc #4. |
 | Tests | ✅ | `npm test`: 174 web tests (including Design Studio geometry, snapping, undo, paths, weld, outlines, shadows, saved designs and proofs) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
@@ -147,6 +147,8 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 7. Roland GS-24 adapter on the Raspberry Pi, as soon as the probe results come back ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)).
 
 ## Build log
+
+- **2026-12-10: FIRST REAL CUT on the GS-24 from SignForge.** After reseating the pinch rollers (the cutter first said BAD POSITION, a material-loading message), Marc's `test-cut` cut the square, triangle and L cleanly in black vinyl and weeded well. The L reads correctly, so the axes are right and `--flip-feed` is not needed. Square size not yet measured. Next: a real sign from the Design Studio (Download job file → Pi → import, approve, run).
 
 - **2026-12-10: GS-24 probe received from Marc.** The Pi (3B+, Debian 13 64-bit) sees the GS-24 as a USB printer-class device at `/dev/usb/lp0` with the `usblp` driver, exactly what the adapter expects (no code change). The Pi user was not yet in the `lp` group (fix: `sudo usermod -aG lp $USER`, log out and in). Results in `raspberry-pi-plotter.md`. Next: Marc's test cut.
 
