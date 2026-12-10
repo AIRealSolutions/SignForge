@@ -52,7 +52,7 @@ import {
 } from "../../lib/paths";
 import { contourObjects, pathAreaSquareInches, shadowObjects } from "../../lib/contour";
 import { buildProofSvg, fontsNeeded, sameArtwork } from "../../lib/proof";
-import { saveDesign, sendProof } from "./actions";
+import { saveDesign, sendProof, sendToCutter } from "./actions";
 import { Icon, MenuBar, TabbedPanel } from "./DeskParts";
 
 const EFFECTS = {
@@ -169,7 +169,9 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
   const [exporting, setExporting] = useState(false);
   const [dockTop, setDockTop] = useState("object");
   const [dockMid, setDockMid] = useState(cloud.enabled ? "shop" : "color");
-  const [productionTarget, setProductionTarget] = useState("cutter");
+  const realCutters = cloud.enabled ? cloud.cutters || [] : [];
+  const productionTargets = [...realCutters.map((cutter) => [`real:${cutter.id}`, `${cutter.name} (cut over the internet)`]), ...PRODUCTION_TARGETS];
+  const [productionTarget, setProductionTarget] = useState(realCutters[0] ? `real:${realCutters[0].id}` : "cutter");
   const [showShortcuts, setShowShortcuts] = useState(false);
   const openSelectRef = useRef(null);
   const stageRef = useRef(null);
@@ -837,6 +839,18 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
         rollWidthInches: rollWidth,
       });
       const json = JSON.stringify(job, null, 2);
+      if (destination.startsWith("real:")) {
+        const cutter = realCutters.find((item) => `real:${item.id}` === destination);
+        if (job.approval.status !== "approved") {
+          setStatus(approvalBroken
+            ? "Not sent: the artwork changed after the customer approved it. Send a new proof for the change."
+            : "Not sent: only approved artwork goes to the cutter. Tick Customer approved and enter who approved it.");
+          return;
+        }
+        const result = await sendToCutter(cutter?.id, job);
+        setStatus(result.error ? `Not sent: ${result.error}` : `${job.jobId} sent to ${cutter?.name || "the cutter"}. At the cutter, approve it with the job ID to cut.`);
+        return;
+      }
       if (destination === "cutter") {
         if (approvalBroken) window.alert("The artwork was changed after the customer approved it, so this job is not approved. Send a new proof for the change.");
         localStorage.setItem(VIRTUAL_CUTTER_HANDOFF_KEY, json);
@@ -1167,6 +1181,7 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
       { label: "Trace logo to cut lines", disabled: true, title: "Coming in phase D4" },
     ] },
     { label: "Production", items: [
+      ...realCutters.map((cutter) => ({ label: `Send to ${cutter.name}`, onSelect: () => exportProductionJob(`real:${cutter.id}`), disabled: !usedColors.length || exporting })),
       { label: "Send to Virtual Cutter", onSelect: () => exportProductionJob("cutter"), disabled: !usedColors.length || exporting },
       { label: "Download job file", onSelect: () => exportProductionJob("download"), disabled: !usedColors.length || exporting },
       { label: "Roland GS-24 (after the Raspberry Pi is set up)", disabled: true },
@@ -1223,8 +1238,8 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
           <p className={`studioStatus statusPill ${status === "Ready" ? "ready" : ""}`} role="status">{status === "Ready" && <Icon name="check" size={16} />}<span>{status === "Ready" ? "Design: Ready" : status}</span></p>
           <label className="deskTarget">Production:
             <select value={productionTarget} onChange={(event) => setProductionTarget(event.target.value)}>
-              {PRODUCTION_TARGETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              <option disabled value="gs24">Roland GS-24 (after Pi setup)</option>
+              {productionTargets.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {!realCutters.length && <option disabled value="gs24">{cloud.enabled ? "Your cutter: add it in Settings, Cutters" : "Your cutter: sign in to your shop"}</option>}
             </select>
           </label>
         </div>
@@ -1518,8 +1533,8 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
               {usedColors.length ? <div className="propertyForm deskProduction">
                 <label className="deskRow">Output<select disabled value="cutter"><option value="cutter">Vinyl cutter</option></select></label>
                 <label className="deskRow">Device<select value={productionTarget} onChange={(event) => setProductionTarget(event.target.value)}>
-                  {PRODUCTION_TARGETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  <option disabled value="gs24">Roland GS-24 (after Pi setup)</option>
+                  {productionTargets.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  {!realCutters.length && <option disabled value="gs24">{cloud.enabled ? "Your cutter: add it in Settings, Cutters" : "Your cutter: sign in to your shop"}</option>}
                 </select></label>
                 <label className="deskRow">Vinyl<select value={activeCutColor} onChange={(event) => setCutColor(event.target.value)}>{usedColors.map((color) => <option key={color.value} value={color.value}>{color.name}</option>)}</select></label>
                 <label className="deskRow">Roll<select value={rollWidth} onChange={(event) => setRollWidth(Number(event.target.value))}><option value="12">12 in</option><option value="15">15 in</option><option value="24">24 in</option></select></label>

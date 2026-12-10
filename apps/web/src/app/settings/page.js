@@ -4,6 +4,8 @@ import { getSupabaseConfig, isMissingSchema } from "../../lib/supabase/config";
 import { getShopContext } from "../../lib/supabase/server";
 import { logoUrl } from "../../lib/shopSite";
 import { AddWebAddressForm, LogoForm, PublicInfoForm, RemoveWebAddress } from "./SettingsForms";
+import { AddCutterForm, RemoveCutter, TakeBackJob } from "./CutterForms";
+import { cutterJobLabel, seenLabel } from "../../lib/cutters";
 
 export const metadata = { title: "Settings · SignForge" };
 export const dynamic = "force-dynamic";
@@ -15,12 +17,16 @@ export default async function SettingsPage() {
     return <main className="appShell"><section className="pageHeader"><div><h1 className="pageTitle">Settings</h1></div></section><p className="demoBanner">Settings need Supabase. See <code>apps/web/.env.example</code>.</p></main>;
   }
   const { supabase, membership, organizationId } = context;
-  const [shop, domains, plan, payments] = await Promise.all([
+  const [shop, domains, plan, payments, cutters, cutterJobs] = await Promise.all([
     supabase.from("organizations").select("name, slug, tagline, public_phone, public_email, intake_open, brand_color, logo_path, about, service_area, hours, street_address").eq("id", organizationId).maybeSingle(),
     supabase.from("organization_domains").select("hostname, created_at").eq("organization_id", organizationId).order("created_at"),
     supabase.from("shop_subscriptions").select("plan, status, monthly_price, trial_ends_on, paid_through").eq("organization_id", organizationId).maybeSingle(),
     supabase.from("shop_payments").select("id, amount, paid_on, covers_through, method").eq("organization_id", organizationId).order("paid_on", { ascending: false }).limit(12),
+    supabase.from("cutters").select("id, name, last_seen_at, created_at").eq("organization_id", organizationId).order("created_at"),
+    supabase.from("cutter_jobs").select("id, job_code, status, note, cutter_id, created_at, job->product->>name").eq("organization_id", organizationId).order("created_at", { ascending: false }).limit(15),
   ]);
+  const cuttersReady = !cutters.error && !cutterJobs.error;
+  const cutterName = Object.fromEntries((cutters.data || []).map((c) => [c.id, c.name]));
   const planInfo = plan.error ? null : plan.data;
   const state = planInfo ? planState(planInfo, shopToday()) : null;
   if (isMissingSchema(shop.error) || isMissingSchema(domains.error)) {
@@ -69,6 +75,40 @@ export default async function SettingsPage() {
             </table>
           )}
           {canEdit ? <AddWebAddressForm /> : <p className="formNote">Only the owner or an admin can add web addresses.</p>}
+        </div>
+
+        <div className="panel widePanel" id="cutters">
+          <div className="panelHeader"><div><p className="eyebrow">Production</p><h2>Cutters</h2></div></div>
+          {!cuttersReady ? (
+            <p className="formNote">Sending jobs to a cutter over the internet needs the 2026-12-15 database update (supabase/migrations/20261215000000_cutter_queue.sql).</p>
+          ) : (
+            <>
+              <p className="formNote">The Raspberry Pi next to your cutter picks up jobs sent from the Design Studio (choose the cutter as the Device, then Send to production). Nothing cuts until someone at the cutter types the job ID to approve it.</p>
+              {cutters.data.length > 0 && (
+                <table className="dataTable">
+                  <tbody>{cutters.data.map((c) => <tr key={c.id}><td><strong>{c.name}</strong></td><td>{seenLabel(c.last_seen_at)}</td><td>{canEdit && <RemoveCutter id={c.id} name={c.name} />}</td></tr>)}</tbody>
+                </table>
+              )}
+              {canEdit ? <AddCutterForm /> : <p className="formNote">Only the owner or an admin can add a cutter.</p>}
+              {cutterJobs.data.length > 0 && (
+                <>
+                  <h3>Recent jobs sent</h3>
+                  <table className="dataTable">
+                    <thead><tr><th>Job</th><th>What</th><th>Cutter</th><th>Status</th><th></th></tr></thead>
+                    <tbody>{cutterJobs.data.map((j) => (
+                      <tr key={j.id}>
+                        <td><code>{j.job_code}</code></td>
+                        <td>{j.name || "—"}</td>
+                        <td>{cutterName[j.cutter_id] || "—"}</td>
+                        <td><span className={`statusPill ${j.status === "failed" ? "danger" : j.status === "completed" ? "success" : j.status === "received" ? "warning" : "info"}`}>{cutterJobLabel(j.status)}</span>{j.note && <small className="formNote"> {j.note}</small>}</td>
+                        <td>{j.status === "sent" && <TakeBackJob id={j.id} />}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </>
+              )}
+            </>
+          )}
         </div>
 
         <div className="panel widePanel" id="plan">

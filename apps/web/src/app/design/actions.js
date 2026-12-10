@@ -63,3 +63,15 @@ export async function sendProof(designId, svg) {
   revalidatePath("/orders");
   return { link: `${await siteOrigin()}/p/${data.share_token}`, version: data.version };
 }
+
+/** Sends an approved production job to one of the shop's cutters over the internet. */
+export async function sendToCutter(cutterId, job) {
+  const shop = await shopForAction();
+  if (shop.error) return shop;
+  if (!isUuid(cutterId)) return { error: "Choose a cutter." };
+  if (!job || typeof job !== "object" || job.approval?.status !== "approved") return { error: "Only approved artwork goes to the cutter." };
+  const { error } = await shop.supabase.rpc("send_cutter_job", { p_cutter: cutterId, p_job: job });
+  if (error) return { error: error.message };
+  revalidatePath("/settings");
+  return { ok: true };
+}

@@ -91,6 +91,8 @@ $E cancel SF-DEMO-1001
 | `approve <job> [--yes]` | Local operator confirmation: `ready` → `operator_approved` |
 | `run <job> [--step-delay-ms N]` | Run an approved job on the fake plotter |
 | `run <job> --adapter roland-gs24 [--device PATH] [--flip-feed]` | Cut an approved job on the Roland GS-24 over USB (default `/dev/usb/lp0`; a non-`/dev` path writes the commands to a file instead). Speed and force come from the cutter's panel. |
+| `connect <url> <publishable key> <cutter key>` | Link this Pi to SignForge (paste the line from Settings, Cutters). `disconnect` forgets it. |
+| `pull` / `watch [--every 15]` | Fetch jobs sent from the Design Studio, once or continuously; each is imported, validated and simulated, never cut until approved here. Progress is reported back. |
 | `test-cut [--device PATH] [--flip-feed]` | First physical cut: 1 in square, triangle and L on scrap vinyl. See `docs/raspberry-pi-plotter.md` Step 3. |
 | `pause`, `resume`, `cancel <job>` | Control a running job. The run loop checks between steps. |
 | `set-state <job> <state>` | Manual state change, still subject to the transition rules |

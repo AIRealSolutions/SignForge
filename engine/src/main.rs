@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+mod cloud;
 mod motion;
 mod plotter;
 mod roland;
@@ -75,6 +76,19 @@ enum Command {
         /// Skip the "type CUT" prompt (for scripted testing only).
         #[arg(long)]
         yes: bool,
+    },
+    /// Link this cutter to SignForge on the internet. Paste the whole line
+    /// from SignForge Settings, Cutters.
+    Connect { url: String, publishable_key: String, cutter_key: String },
+    /// Stop asking SignForge for jobs and forget the cutter key on this Pi.
+    Disconnect,
+    /// Fetch jobs sent to this cutter from the Design Studio, once.
+    Pull,
+    /// Keep checking SignForge for new jobs (Ctrl+C to stop).
+    Watch {
+        /// Seconds between checks.
+        #[arg(long, default_value_t = 15)]
+        every: u64,
     },
     /// Pause a running job. The run loop lifts the blade and waits.
     Pause { job_id: String },
@@ -235,26 +249,24 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Status => status(&connection, &database_path),
         Command::Import { file } => import_job(&mut connection, &file),
-        Command::Validate { job } => {
-            let production_job = load_job(&connection, &job)?;
-            validate_job(&production_job)?;
-            update_state(&mut connection, &production_job.job_id, "validated", "validation passed")?;
-            print_validation(&production_job);
+        Command::Validate { job } => validate_command(&mut connection, &job),
+        Command::Queue => list_queue(&connection),
+        Command::Simulate { job } => simulate_command(&mut connection, &job),
+        Command::Connect { url, publishable_key, cutter_key } => connect(&connection, &url, &publishable_key, &cutter_key),
+        Command::Disconnect => {
+            cloud::Cloud::forget(&connection)?;
+            println!("Disconnected. This Pi no longer asks SignForge for jobs.");
             Ok(())
         }
-        Command::Queue => list_queue(&connection),
-        Command::Simulate { job } => {
-            let production_job = load_job(&connection, &job)?;
-            validate_job(&production_job)?;
-            update_state(&mut connection, &production_job.job_id, "simulating", "virtual simulation started")?;
-            let result = simulate(&production_job);
-            if let Err(error) = &result {
-                eprintln!("Simulation failed: {error:#}");
+        Command::Pull => {
+            let link = cloud::Cloud::load(&connection)?.context(NOT_CONNECTED)?;
+            let count = pull_jobs(&mut connection, &data_dir, &link)?;
+            if count == 0 {
+                println!("No new jobs.");
             }
-            let next_state = if result.is_ok() { "ready" } else { "failed" };
-            update_state(&mut connection, &production_job.job_id, next_state, "virtual simulation finished")?;
-            result
+            Ok(())
         }
+        Command::Watch { every } => watch(&mut connection, &data_dir, every.max(5)),
         Command::SetState { job_id, state } => {
             change_state(&mut connection, &job_id, state.as_str(), "state changed by operator")
         }
@@ -347,6 +359,10 @@ fn status(connection: &Connection, database_path: &Path) -> Result<()> {
     println!("SQLite journal mode: WAL");
     println!("Virtual cutter driver: READY");
     println!("Fake plotter adapter: READY (writes command logs only)");
+    match cloud::Cloud::load(connection)? {
+        Some(link) => println!("SignForge online: connected ({})", link.url),
+        None => println!("SignForge online: not connected (see `connect`)"),
+    }
     println!("Roland GS-24 adapter: available (`run --adapter roland-gs24`; first time, `test-cut`)");
     println!("Jobs: {total} total | {ready} ready | {failed} failed");
     Ok(())
@@ -692,6 +708,7 @@ fn run_job(connection: &mut Connection, data_dir: &Path, job_id: &str, step_dela
     let mut log = std::io::BufWriter::new(fs::File::create(&log_path)?);
 
     update_state(connection, job_id, "running", &format!("{machine} run started"))?;
+    report_to_cloud(connection, job_id, "running", &format!("cutting on the {machine}"));
     println!("Running {job_id} on the {machine}");
     if device.is_some() {
         println!("Sending to {}. The cutter's PAUSE key stops the blade at once.", cutter.device.display());
@@ -810,10 +827,12 @@ fn run_job(connection: &mut Connection, data_dir: &Path, job_id: &str, step_dela
     match result {
         Ok("completed") => {
             update_state(connection, job_id, "completed", &format!("{machine} finished; log {}", log_path.display()))?;
+            report_to_cloud(connection, job_id, "completed", &format!("cut on the {machine}"));
             println!("Completed {job_id}: {} paths, {:.1} in cut", plan.paths.len(), plan.cut_mm / motion::MM_PER_INCH);
             Ok(())
         }
         Ok(_) => {
+            report_to_cloud(connection, job_id, "canceled", "canceled at the cutter");
             println!("{job_id} was canceled. Partial log kept at {}", log_path.display());
             Ok(())
         }
@@ -825,6 +844,7 @@ fn run_job(connection: &mut Connection, data_dir: &Path, job_id: &str, step_dela
                     let _ = roland::write_all(out, "PU;").and_then(|_| out.flush().map_err(Into::into));
                 }
                 update_state(connection, job_id, "failed", &format!("{machine} error: {error:#}"))?;
+                report_to_cloud(connection, job_id, "failed", &format!("{error:#}"));
             }
             Err(error)
         }
@@ -860,6 +880,92 @@ fn test_cut(cutter: &CutterArgs, yes: bool) -> Result<()> {
         println!("  3. The cuts go through the vinyl but only lightly mark the backing paper (adjust force on the panel).");
     }
     Ok(())
+}
+
+const NOT_CONNECTED: &str = "This Pi is not connected to SignForge yet. In SignForge, Settings, Cutters, add the cutter and paste the line it shows.";
+
+fn validate_command(connection: &mut Connection, job: &str) -> Result<()> {
+    let production_job = load_job(connection, job)?;
+    validate_job(&production_job)?;
+    update_state(connection, &production_job.job_id, "validated", "validation passed")?;
+    print_validation(&production_job);
+    Ok(())
+}
+
+fn simulate_command(connection: &mut Connection, job: &str) -> Result<()> {
+    let production_job = load_job(connection, job)?;
+    validate_job(&production_job)?;
+    update_state(connection, &production_job.job_id, "simulating", "virtual simulation started")?;
+    let result = simulate(&production_job);
+    if let Err(error) = &result {
+        eprintln!("Simulation failed: {error:#}");
+    }
+    let next_state = if result.is_ok() { "ready" } else { "failed" };
+    update_state(connection, &production_job.job_id, next_state, "virtual simulation finished")?;
+    result
+}
+
+fn connect(connection: &Connection, url: &str, publishable_key: &str, cutter_key: &str) -> Result<()> {
+    let link = cloud::Cloud::new(url, publishable_key, cutter_key)?;
+    let (shop, cutter) = link.hello()?;
+    link.save(connection)?;
+    println!("Connected to {shop} as \"{cutter}\".");
+    println!("Next: signforge-engine watch   (leave it running; new jobs appear here)");
+    Ok(())
+}
+
+/// Fetches new jobs, and gets each one ready for the operator: import, check,
+/// simulate. Nothing is cut: the operator still approves each job here.
+fn pull_jobs(connection: &mut Connection, data_dir: &Path, link: &cloud::Cloud) -> Result<usize> {
+    let jobs = link.pull()?;
+    let inbox = data_dir.join("inbox");
+    fs::create_dir_all(&inbox)?;
+    for (code, job) in &jobs {
+        let file = inbox.join(format!("{code}.production-job.json"));
+        let prepared = (|| -> Result<String> {
+            fs::write(&file, serde_json::to_string_pretty(job)?)?;
+            import_job(connection, &file)?;
+            validate_command(connection, code)?;
+            simulate_command(connection, code)?;
+            Ok(load_job(connection, code)?.product.name)
+        })();
+        match prepared {
+            Ok(product) => {
+                link.report(code, "received", "ready: approve it at the cutter to cut").ok();
+                println!();
+                println!("NEW JOB {code}: {product}");
+                println!("  Load the vinyl, then:  signforge-engine approve {code}");
+                println!("  and then:              signforge-engine run {code} --adapter roland-gs24");
+            }
+            Err(error) => {
+                eprintln!("Job {code} could not be prepared: {error:#}");
+                link.report(code, "failed", &format!("{error:#}")).ok();
+            }
+        }
+    }
+    Ok(jobs.len())
+}
+
+fn watch(connection: &mut Connection, data_dir: &Path, every: u64) -> Result<()> {
+    let link = cloud::Cloud::load(connection)?.context(NOT_CONNECTED)?;
+    let (shop, cutter) = link.hello()?;
+    println!("Watching for jobs from {shop} for \"{cutter}\" every {every} seconds. Ctrl+C to stop.");
+    loop {
+        if let Err(error) = pull_jobs(connection, data_dir, &link) {
+            // Keep going through a dropped connection; say so once per failure.
+            eprintln!("{}: {error:#}", Utc::now().format("%H:%M:%S"));
+        }
+        thread::sleep(Duration::from_secs(every));
+    }
+}
+
+/// Tells SignForge about a job's progress, if this Pi is connected. Never stops a cut.
+fn report_to_cloud(connection: &Connection, job_id: &str, status: &str, note: &str) {
+    if let Ok(Some(link)) = cloud::Cloud::load(connection) {
+        if let Err(error) = link.report(job_id, status, note) {
+            eprintln!("(Could not tell SignForge the job is {status}: {error:#})");
+        }
+    }
 }
 
 fn now() -> String { Utc::now().to_rfc3339() }

@@ -151,13 +151,40 @@ A page at `http://signforge.local` on the shop network: queue, preview, "materia
 loaded", test cut, start, pause, cancel and logs. The command line stays as the
 backup.
 
-## Step 5: cloud queue (Milestone 9)
+## Step 5: send jobs over the internet (Milestone 9, built 2026-12-10)
 
-- The Pi gets its own revocable appliance key (not a user's password, and not
-  the Supabase secret key).
-- It downloads approved jobs from `production_jobs`, checks schema, approval and
-  checksum, keeps a local copy, and reports progress back.
-- The operator still confirms each cut at the Pi.
+Once: run the 2026-12-15 SQL in Supabase, then in SignForge go to
+**Settings, Cutters**, type a name (GS-24) and press **Add cutter**. It shows a
+line once. On the Pi:
+
+```bash
+cd ~/SignForge && git pull && cd engine && cargo build --release -j 1
+# paste the line from Settings, for example:
+./target/release/signforge-engine connect https://<project>.supabase.co <publishable key> sfc_...
+./target/release/signforge-engine watch      # leave this window open
+```
+
+Every job after that:
+
+1. In the Design Studio, tick **Customer approved this artwork** and type who
+   approved it, pick the cutter as the **Device**, press **Send to production**.
+2. Within 15 seconds the Pi's `watch` window prints `NEW JOB SF-...`. The job is
+   checked and simulated but **not cut**.
+3. Load the vinyl, then in a second Terminal window:
+   `./target/release/signforge-engine approve SF-...` (type the job ID) and
+   `./target/release/signforge-engine run SF-... --adapter roland-gs24`.
+4. Settings, Cutters shows each job: waiting, at the cutter, cutting, cut.
+
+How it is kept safe:
+
+- The Pi holds only its own **cutter key** (stored hashed in SignForge, shown
+  once), the project URL and the publishable key. No password, no secret key.
+  Removing the cutter in Settings turns its key off at once.
+- The Pi **asks** for jobs; nothing on the internet can start the cutter. Only
+  approved artwork can be sent, the engine re-checks approval and the artwork
+  checksum, and the operator still types the job ID at the Pi.
+- A job the Pi has not picked up can be taken back in Settings.
+- `signforge-engine disconnect` makes the Pi forget the key.
 
 ## Step 6: appliance packaging (Milestone 10)
 

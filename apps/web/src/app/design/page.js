@@ -36,7 +36,9 @@ async function loadCloud(searchParams) {
   const customerName = Object.fromEntries(customers.map((customer) => [customer.id, customer.name]));
   const orderOptions = orders.map((order) => ({ id: order.id, label: `${order.number} · ${customerName[order.customer_id] || "Customer"}`, customerName: customerName[order.customer_id] || "" }));
 
-  const cloud = { enabled: true, designs, orders: orderOptions, initialDesign: null, approval: null, presetOrderId: null };
+  // Cutters connected over the internet (none before the 2026-12-15 update).
+  const cutters = await supabase.from("cutters").select("id, name").eq("organization_id", organizationId).order("created_at");
+  const cloud = { enabled: true, designs, orders: orderOptions, initialDesign: null, approval: null, presetOrderId: null, cutters: cutters.error ? [] : cutters.data };
 
   if (isUuid(searchParams.design)) {
     const design = check(await supabase.from("designs").select("id, name, order_id, product_key, document").eq("id", searchParams.design).maybeSingle(), "the design");

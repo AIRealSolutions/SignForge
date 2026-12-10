@@ -448,3 +448,6 @@ a.pipelineItem:hover { border-color: rgba(245, 158, 11, .45); color: var(--text)
 .shopSite { min-height: 100vh; background: radial-gradient(circle at top right, color-mix(in srgb, var(--accent) 16%, transparent), transparent 32rem), var(--background); }
 .epsDetails { display: grid; gap: .15rem; color: var(--muted); }
 .intakeFiles .linkButton { font-size: .8rem; }
+
+.cutterKey { margin-top: .8rem; padding: .8rem 1rem; border: 1px solid var(--accent); border-radius: 10px; }
+.cutterKey pre { white-space: pre-wrap; word-break: break-all; font-size: .8rem; background: rgba(0,0,0,.25); padding: .6rem; border-radius: 6px; }
