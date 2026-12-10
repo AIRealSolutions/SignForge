@@ -123,6 +123,12 @@ const BASE = process.env.BASE_URL || 'http://localhost:3124';
   await page.keyboard.press('ArrowRight');
   step('approvalNoticeAfterEdit', await page.locator('.shopPanel .notice').innerText());
 
+  // 11. Dashboard shows the shop's real numbers and to-do list
+  await page.goto(`${BASE}/dashboard`); await page.waitForTimeout(800);
+  step('dashboardStats', await page.locator('.statGrid').innerText());
+  step('dashboardTodo', await page.locator('.todoList').innerText().catch(() => '(empty)'));
+  await page.screenshot({ path: shot('live-dashboard.png'), fullPage: true });
+
   step('errors', errors);
   console.log(JSON.stringify(out, null, 1));
   await browser.close();

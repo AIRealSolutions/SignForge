@@ -14,7 +14,6 @@ const navigation = [
   ["Orders", "/orders"],
   ["Design", "/design"],
   ["Virtual Cutter", "/production/virtual-cutter"],
-  ["Inventory", "/dashboard#inventory"],
 ];
 
 export default function RootLayout({ children }) {

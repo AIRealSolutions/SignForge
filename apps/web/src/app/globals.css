@@ -266,3 +266,26 @@ h2 { margin-bottom: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); letter-spacing: -
 .linkButton { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .inlineForm { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .4rem; }
 .inlineForm input, .inlineForm select { width: auto; min-width: 9rem; padding: .4rem .5rem; }
+
+/* Dashboard on live data */
+.statusPill.danger { border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .1); color: #fca5a5; }
+.statLink { color: inherit; text-decoration: none; transition: border-color .15s; }
+.statLink:hover { border-color: rgba(245, 158, 11, .45); }
+a.pipelineItem { text-decoration: none; }
+a.pipelineItem:hover { border-color: rgba(245, 158, 11, .45); color: var(--text); }
+.todoList { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.todoList a { display: grid; grid-template-columns: 8.5rem 1fr auto; align-items: center; gap: .9rem; padding: .75rem .9rem; border: 1px solid var(--border); border-radius: .75rem; background: #12161c; color: var(--text); text-decoration: none; }
+.todoList a:hover { border-color: rgba(245, 158, 11, .45); }
+.todoList .statusPill { justify-content: center; }
+.todoList strong, .todoList small { display: block; }
+.todoList small { margin-top: .2rem; color: var(--muted); font-size: .8rem; }
+.todoArrow { color: var(--muted); }
+.setupList { display: grid; gap: .6rem; margin: 0; padding: 0; list-style: none; }
+.setupList li { display: flex; gap: .65rem; align-items: baseline; color: var(--text); }
+.setupList li > span:first-child { width: 1rem; color: var(--accent); font-weight: 900; }
+.setupList li.done { color: var(--muted); text-decoration: line-through; }
+.setupList li.done > span:first-child { color: #6ee7b7; text-decoration: none; }
+@media (max-width: 640px) { .todoList a { grid-template-columns: 1fr; gap: .4rem; } .todoList .statusPill { justify-self: start; } .todoArrow { display: none; } }
+.dashColumns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 1rem; align-items: start; margin-top: 1rem; }
+.dashMain, .dashSide { display: grid; gap: 1rem; }
+@media (max-width: 900px) { .dashColumns { grid-template-columns: 1fr; } }
