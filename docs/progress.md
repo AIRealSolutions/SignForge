@@ -11,16 +11,18 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 
 ## For the schedule agent
 
-**Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. The build is **paused until Claude can reach that project** (item 1 below). Everything that could be built without a live database is done and tested: engine v0.3, Design Studio production export, and the MVP 1 database schema.
+**Current state:** Marc chose the Supabase project `ebtfpimmkbcqjeyjjygj` (https://ebtfpimmkbcqjeyjjygj.supabase.co) on 2026-12-10. Claude still cannot reach that project (item 1 below), so the schema is **not applied** yet. Built and tested without it: engine v0.3, Design Studio production export, the MVP 1 database schema, and **login plus a live Customers page** that switch on as soon as the Supabase values are set in Vercel.
 
-**Current focus once unblocked:** apply the schema to Supabase, then replace the static Customers and Quotes pages with live data.
+**Current focus once unblocked:** apply the schema, then sign up on the live site, create the shop and add a test customer to confirm everything works. After that: the Quotes page on live data.
 
 **Waiting on Marc** (most urgent first):
 
 | # | Task | Where | Time | Unblocks |
 | --- | --- | --- | --- | --- |
 | 1 | **Give Claude access to Supabase project `ebtfpimmkbcqjeyjjygj`.** Claude's Supabase connection can't see it (permission denied; it is probably in a different Supabase organization). Either reconnect the Supabase connector in Claude settings and include that project's organization, **or** paste `supabase/migrations/20261209000000_mvp1_core.sql` into that project's SQL Editor and run it, then tell Claude. | Claude settings or Supabase dashboard | 5–10 min | Live data, login, everything in MVP 1 |
-| 1b | Copy the project's publishable key (Project Settings → API Keys, starts with `sb_publishable_`) into Vercel as `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and set `NEXT_PUBLIC_SUPABASE_URL` to the project URL. See `apps/web/.env.example`. | Supabase + Vercel dashboards | 5 min | Login page can talk to Supabase |
+| 1b | Copy the project's publishable key (Project Settings → API Keys, starts with `sb_publishable_`) into Vercel as `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and set `NEXT_PUBLIC_SUPABASE_URL` to the project URL, then **redeploy** (the values are read at build time). See `apps/web/.env.example`. | Supabase + Vercel dashboards | 5 min | Login and the live Customers page switch on |
+| 1c | In Supabase → Authentication → URL Configuration, set **Site URL** to the live SignForge address and add `https://<live address>/auth/confirm` to **Redirect URLs**. | Supabase dashboard | 3 min | Sign-up confirmation emails link back to SignForge |
+| 1d | Merge branch `claude/plan-progress-review-r4t5lx` into `main` (login and live Customers page) | GitHub | 5 min | Deploys the login |
 | 2 | Open the live site (merged to `main` on 2026-12-10, so Vercel should have deployed it). Check: the top navigation shows; the Design Studio has a "Production export" panel; "Send to Virtual Cutter" opens the cutter with "CHECKSUM VERIFIED" | Computer | 5 min | Confirms the deploy and the `npm ci` install change on Vercel |
 | 3 | Decide: keep npm (current, working) or switch to pnpm (what the requirements doc says) | Anywhere | 2 min | Toolchain cleanup |
 | 4 | When convenient: an hour at the Roland GS-24 with a Linux laptop or Raspberry Pi to collect USB and driver facts (engine Milestone 6) | Shop, at the cutter | ~1 hr | The real cutter adapter |
@@ -30,14 +32,15 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Area | Status | Notes |
 | --- | --- | --- |
 | Web app shell (Next.js App Router) | 🟡 | Builds cleanly (8 static routes), and the navigation renders. Dependencies are pinned with a lockfile. Plain JavaScript and CSS, no TypeScript, Tailwind or shadcn/ui yet. |
-| Database schema (Supabase) | 🟡 | MVP 1 migration written and tested locally (`supabase/`). **Not applied to any Supabase project yet**, so no login and no live data. |
+| Database schema (Supabase) | 🟡 | MVP 1 migration written and tested locally (`supabase/`). **Not applied to project `ebtfpimmkbcqjeyjjygj` yet.** |
+| Login (Supabase Auth) | 🟡 | Email/password sign-in and sign-up, email confirmation route, sign-out, header account menu, session-refresh proxy. Tested in the browser against an unreachable Supabase address only; **not yet tested against the real project**. |
 | Design Studio | 🟡 | Editor plus **production-job export**: text converted to outlines, one vinyl color per job, SHA-256, approval recorded, sends straight to the Virtual Cutter. Uses 4 open-license fonts. |
 | Template library | 🟡 | Six static template cards. Templates do not load into the editor yet. |
 | Production contract v0.1 | ✅ | JSON Schema, sample job, and schema tests (valid jobs pass, broken ones are rejected). |
 | Virtual cutter (web) | ✅ | Accepts jobs from the Design Studio, verifies the checksum, reads curves and letter outlines, previews unapproved jobs with a warning. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
 | Roland GS-24 | ⬜ | Not investigated on hardware yet (Waiting on Marc #4). |
-| Tests | ✅ | `npm test`: 24 web tests (export, parser, schema, database). `cargo test` in `engine/`: 22 tests. |
+| Tests | ✅ | `npm test`: 31 web tests (export, parser, schema, database, customer validation, login redirects). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
 ## Web application: `apps/web`
@@ -46,19 +49,21 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | --- | --- |
 | `/` | Landing page with module cards and Design Studio links |
 | `/dashboard` | Stat cards, job table and pipeline counts (static sample data) |
-| `/customers` | CRM table of three sample customers (static) |
+| `/login` | Sign in / create account. Explains what is missing while Supabase is not configured. |
+| `/customers` | Without Supabase: fictional sample data with a banner. With Supabase: requires login, offers "Create your shop" for new users, then lists, searches and adds customers and changes status inline. |
 | `/quotes` | Quote builder layout with sample line items and recent quotes (static, form not wired up) |
 | `/design` | Interactive editor (sizes, text, shapes, drag, layers, mirror, safe area, drafts, SVG export) plus the **Production export** panel |
 | `/design/templates` | Phase 1 template library (static cards) |
 | `/production/virtual-cutter` | Loads a v0.1 job (from a file, pasted, or sent by the Design Studio), verifies the checksum and plays the cut plan back |
 
-Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching the engine), `productionJob.js` (job builder), `fonts.js`.
+Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching the engine), `productionJob.js` (job builder), `fonts.js`, `customers.js` (form validation), `supabase/` (config, server client, current user and shop).
 
 ### Known issues
 
 1. The root `package.json` uses npm workspaces (and Vercel installs with `npm ci`), while `pnpm-workspace.yaml` and `turbo.json` are also present and unused (Waiting on Marc #3).
 2. No lint or browser (Playwright) tests in the repo yet. Unit and database tests run with `node --test`.
-3. Real contact details (name, email, phone) are still in the static sample pages and the editor's starting design. They disappear from the pages once those read from Supabase.
+3. Real contact details are still in the Dashboard and Quotes mock pages and the editor's starting design. The Customers sample data is now fictional.
+6. Customers can be added and their status changed, but not yet edited or deleted. A user belongs to one shop; staff invitations are not built.
 4. The web Virtual Cutter does not draw the weed border or apply rotation to fit the roll; the engine does. Its estimates can differ slightly from `signforge-engine simulate`.
 5. Editor text sizing on screen depends on zoom, so the on-screen preview is close to the cut size, not exact.
 
@@ -66,8 +71,8 @@ Shared code in `apps/web/src/lib/`: `cutGeometry.js` (SVG path parser matching t
 
 | # | Requirement | Status |
 | --- | --- | --- |
-| 1 | Authentication and multi-tenant organizations | 🟡 Schema + RLS done; needs Supabase project and a login page |
-| 2 | Customer CRM | 🟡 Schema done; page is a static mock |
+| 1 | Authentication and multi-tenant organizations | 🟡 Schema, RLS, login page and create-your-shop built; needs the Supabase project |
+| 2 | Customer CRM | 🟡 Live page built (list, search, add, status); needs the Supabase project; no edit/delete yet |
 | 3 | Real-estate sign product catalog | 🟡 Schema + 10-item seed catalog; no catalog page |
 | 4 | Quote creation and acceptance | 🟡 Schema, totals view and `accept_quote()`; page is a static mock |
 | 5 | Order conversion | 🟡 `accept_quote()` creates the order with deposit; no page |
@@ -108,14 +113,15 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 ## Next steps (in order)
 
 1. **Apply the schema** to project `ebtfpimmkbcqjeyjjygj` (blocked on Waiting on Marc #1). Run Supabase's security advisors afterwards.
-2. **Login and organization setup:** Supabase Auth sign-in page, create-your-shop flow, Vercel environment variables.
-3. **Customers and Quotes pages on live data:** list, create and edit customers; build quotes from the catalog; accept a quote into an order.
+2. ~~Login and create-your-shop~~ (built 2026-12-10; verify on the live site once Supabase is set up).
+3. **Quotes page on live data:** build quotes from the catalog, accept a quote into an order. Also customer edit and delete.
 4. **Artwork and proofs:** Supabase Storage bucket, upload from the Design Studio, proof page with customer approval.
 5. **Production board:** Kanban of `production_jobs`; create jobs from approved proofs.
 6. Roland GS-24 investigation (Milestone 6) when Marc has time at the cutter.
 
 ## Build log
 
+- **2026-12-10: login and live Customers page.** Supabase Auth with server actions, confirmation and sign-out routes, session proxy (Next.js 16 `proxy.js`), create-your-shop, customer list/search/add/status. Falls back to fictional sample data when Supabase is not configured. 7 new tests; browser-tested in both modes.
 - **2026-12-10: merged to `main`.** All work through the database schema is on `main`; tests (24 web, 22 engine) and the production build passed before the merge.
 - **2026-12-10: Supabase project chosen** (`ebtfpimmkbcqjeyjjygj`). Not reachable from Claude's session yet, so the schema is not applied. Added `apps/web/.env.example`.
 - **2026-12-09: database schema.** Supabase migration for MVP 1 with RLS, `accept_quote()`, proof and production guards, and an audit log. Demo seed catalog. 10 database tests run in PGlite. Not yet applied to a project.
