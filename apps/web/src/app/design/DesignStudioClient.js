@@ -1116,6 +1116,7 @@ export default function DesignStudioClient({ cloud = { enabled: false, reason: "
       { label: "Send proof to customer", onSelect: sendProofToCustomer, disabled: !cloud.enabled || !orderId || saving },
       { label: "Export preview SVG", onSelect: exportSvg },
       { label: "Browse templates", href: "/design/templates" },
+      { label: "Ask the design agent…", href: "/agents#design" },
       { label: "Download production job", onSelect: () => exportProductionJob("download"), disabled: !usedColors.length || exporting },
     ] },
     { label: "Edit", items: [

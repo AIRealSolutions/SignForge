@@ -14,6 +14,7 @@ const navigation = [
   ["Products", "/products"],
   ["Orders", "/orders"],
   ["Design", "/design"],
+  ["Team", "/agents"],
   ["Virtual Cutter", "/production/virtual-cutter"],
 ];
 

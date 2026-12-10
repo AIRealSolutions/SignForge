@@ -310,3 +310,31 @@ a.pipelineItem:hover { border-color: rgba(245, 158, 11, .45); color: var(--text)
 .formActions { display: flex; gap: .6rem; }
 .dataTable td small.formError { color: #fca5a5; }
 .productTable td:nth-child(3), .productTable td:nth-child(4) { white-space: nowrap; }
+
+/* Team (AI agents) */
+.agentPanel { margin-bottom: 1.5rem; }
+.agentWork { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.agentExamples { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chip { padding: .35rem .75rem; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font-size: .8rem; cursor: pointer; }
+.chip:hover { background: var(--surface-strong); }
+.agentResult { display: grid; gap: .8rem; padding: 1.1rem; border: 1px solid rgba(110, 231, 183, .35); border-radius: .9rem; }
+.agentResult h3 { margin: 0; font-size: 1.25rem; }
+.agentResult p { margin: 0; line-height: 1.5; }
+.agentQuestions { padding: .7rem .9rem; border-left: 3px solid var(--accent); background: rgba(245, 158, 11, .08); border-radius: .4rem; }
+.agentQuestions p { margin-top: .3rem; }
+.agentChecks { display: grid; gap: .35rem; margin: 0; padding-left: 1.1rem; font-size: .86rem; }
+.agentChecks .error { color: #fca5a5; }
+.agentChecks .warning { color: #f7bd54; }
+.agentChecks .ok { color: #6ee7b7; }
+.agentActions { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.agentTeam { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 1rem; }
+.agentCard { display: grid; align-content: start; gap: .5rem; }
+.agentCard h3 { margin: 0; font-size: 1.1rem; }
+.agentCard p { margin: 0; line-height: 1.5; font-size: .9rem; }
+.agentCard.planned { opacity: .75; }
+.agentCardTop { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.agentRole { color: #7f8998; }
+.agentStatus { padding: .15rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 750; }
+.agentStatus.ready { background: rgba(110, 231, 183, .15); color: #6ee7b7; }
+.agentStatus.planned { background: var(--surface-strong); color: #9aa4b2; }
+@media (max-width: 900px) { .agentWork { grid-template-columns: 1fr; } }

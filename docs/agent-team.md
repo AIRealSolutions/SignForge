@@ -1,0 +1,62 @@
+# SignForge AI team
+
+One AI helper per department of the sign shop. Each one prepares work inside
+SignForge and hands it to a person; none of them sends anything to a customer,
+moves money or starts the cutter by itself. Page: `/agents` ("Team" in the menu).
+
+## How an agent works here
+
+- Runs on the server inside a SignForge request, as the signed-in user, so Row
+  Level Security limits it to that shop's data.
+- Uses Claude through the Messages API with SignForge's own tools (a manual
+  tool loop in `apps/web/src/lib/designAgent.js`). The tools change a draft in
+  memory and check it with the same geometry the app uses; only the finished
+  draft is saved.
+- Tools are strict (inputs must match their schema) and every input is checked
+  again before it is used. Bad input goes back to the model as an error to fix.
+- Server-side refusal fallbacks are switched on (`fallbacks: "default"`), so a
+  declined request is retried on Anthropic's recommended fallback model.
+- Limits: 12 model turns and about 4 minutes per job (Vercel allows 5).
+- Needs `ANTHROPIC_API_KEY` in Vercel's environment variables (server only;
+  never a `NEXT_PUBLIC_` variable). Without it the page explains what to add.
+
+Another way to build these later is Claude Managed Agents (Anthropic hosts the
+agent loop). It fits longer, multi-step jobs; for now each job is short and
+needs SignForge's own data and rules, so the loop lives in the app.
+
+## Departments
+
+| Department | Role | Status | Does | Never |
+| --- | --- | --- | --- | --- |
+| Design | Graphic designer | ✅ Built | Lays out a first draft of a sign from a brief: size, blank, headline, phone, arrows and panels, in the customer's brand colors. Checks spacing, contrast, letter height and the safe area; saves it as a design for review in the Design Studio. | Send a proof; invent phone numbers, addresses or prices |
+| Sales | Estimator | ⬜ Next | Turns a request (email or call notes) into a draft quote from Products and prices; flags what it could not price. | Send a quote; change prices |
+| Customer service | Front desk | ⬜ | Drafts replies and follow-ups (proofs waiting, quotes with no answer, ready for pickup). | Send without a person's OK |
+| Production | Shop floor planner | ⬜ | Orders the cut queue by due date and material; groups jobs by vinyl color; warns about late orders. | Start the cutter |
+| Bookkeeping | Office manager | ⬜ | Lists balances and deposits due; drafts payment reminders. | Take or refund money |
+
+## Design agent details
+
+- Input: a brief (up to 2,000 characters), sign size, and optionally an order
+  or a customer (their name and brand colors go to the agent).
+- Tools: `start_sign`, `add_text`, `add_shape` (rectangle or arrow, turned
+  0/90/180/270°), `move_element`, `remove_element`, `check_layout`, `finish`.
+  Positions are inches from the top-left corner; text size is capital-letter
+  height in inches.
+- Text is measured with the real font widths (`src/lib/fontMetrics.js`, made by
+  `scripts/font-metrics.mjs`), within about a quarter inch of the browser.
+- `check_layout` reports: off the sign (must fix), invisible on the blank (must
+  fix), outside the 5% safe area, overlaps, contrast under 3:1, letters under
+  ½ inch.
+- `finish` is refused while there are errors, and once if a phone number in the
+  brief is missing from the sign.
+- Output: a saved design ("Review in Design Studio"), a short summary,
+  questions for the shop, and the remaining warnings.
+- Not yet: several layout options per brief, logos, the customer's own fonts.
+
+## Testing without an API key
+
+`apps/web/test/designAgent.test.mjs` plays scripted Claude replies through the
+real loop. For a browser test, `scripts/local-supabase/mock-claude.mjs` stands
+in for the API (`ANTHROPIC_BASE_URL=http://127.0.0.1:4599`), and
+`scripts/local-supabase/agents.e2e.cjs` signs up, asks for a draft and opens it
+in the Design Studio.
