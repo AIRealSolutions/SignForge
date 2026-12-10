@@ -104,3 +104,18 @@ test("the Design agent link carries the brief and customer", () => {
   const link = designAgentLink({ design_request: "An 18x24 sign & more" }, "c-1");
   assert.equal(link, "/agents?brief=An+18x24+sign+%26+more&customer=c-1#design");
 });
+
+test("EPS files are described from their own details, with the preview picture inside them", async () => {
+  const { readEps } = await import("../src/lib/eps.js");
+  const { epsiSample } = await import("./support/epsSamples.mjs");
+  const epsFiles = [
+    { file_name: "logo.eps", kind: "logo", content_type: "application/postscript", size_bytes: 5000, epsInfo: readEps(epsiSample()), epsPreviewPng: "iVBORw0KGgo=" },
+    { file_name: "bare.eps", kind: "logo", content_type: "application/postscript", size_bytes: 5000, epsInfo: { ok: false }, epsPreviewPng: null },
+  ];
+  const content = receptionRequestMessage({ intake, files: epsFiles, shopName: "S", today: "2026-12-11" });
+  const text = content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+  assert.match(text, /File 1: logo\.eps .*8\.5 × 3 in .*PANTONE 286 C/);
+  assert.match(text, /low-resolution preview stored inside the EPS/);
+  assert.deepEqual(content.find((block) => block.type === "image").source, { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" });
+  assert.match(text, /File 2: bare\.eps .*could not be read.*no picture inside/);
+});

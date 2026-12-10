@@ -43,6 +43,9 @@ test("files: pictures and PDFs up to 10 MB, with safe storage names", () => {
   assert.equal(checkFile({ name: "logo.png", type: "image/png", size: 5000 }), null);
   assert.match(checkFile({ name: "notes.docx", type: "application/msword", size: 5 }), /picture/);
   assert.match(checkFile({ name: "big.jpg", type: "image/jpeg", size: 11 * 1024 * 1024 }), /over 10 MB/);
+  assert.equal(checkFile({ name: "logo.eps", type: "application/postscript", size: 20 * 1024 * 1024 }), null);
+  assert.match(checkFile({ name: "huge.eps", type: "application/postscript", size: 26 * 1024 * 1024 }), /over 25 MB/);
+  assert.equal(filePath("abc", 5, "Logo Final.EPS"), "intake/abc/6-logo-final.eps");
   assert.equal(filePath("abc", 0, "My Logo (final) FINAL.PNG"), "intake/abc/1-my-logo-final-final.png");
   assert.equal(filePath("abc", 2, "../../etc/passwd"), "intake/abc/3-passwd");
   assert.equal(filePath("abc", 3, "Café sign.jpeg"), "intake/abc/4-cafe-sign.jpeg");

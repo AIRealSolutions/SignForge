@@ -72,6 +72,8 @@ function storage(req, res, url, raw) {
       const token = verify(url.searchParams.get("token"));
       if (!token || token.url !== key) return send(res, 400, { statusCode: "400", error: "InvalidJWT", message: "invalid signature" });
       const type = execFileSync("psql", ["-h", "/tmp", "-p", "54329", "-U", "postgres", "-qtA", "-v", `bucket=${key.split("/")[0]}`, "-v", `name=${key.split("/").slice(1).join("/")}`], { input: "select metadata->>'mimetype' from storage.objects where bucket_id = :'bucket' and name = :'name';", encoding: "utf8" }).trim();
+      const download = url.searchParams.get("download");
+      if (download !== null) res.setHeader("content-disposition", `attachment; filename="${(download || key.split("/").pop()).replace(/["\\\r\n]/g, "")}"`);
       return sendRaw(res, 200, type || "application/octet-stream", fs.readFileSync(path.join(FILES, key)));
     }
     if (req.method === "GET" && rest.startsWith("public/")) {

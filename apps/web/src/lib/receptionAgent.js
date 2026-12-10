@@ -6,9 +6,11 @@
 //
 // Pictures go to Claude as short-lived signed links (PNG, JPG, WEBP, GIF) and
 // PDFs as documents. SVG logos are sent as their text. HEIC photos cannot be
-// read and are listed by name only.
+// read and are listed by name only. EPS files are described from their own
+// comments (size, program, Pantone colors) with the preview picture saved inside.
 
 import { findPhoneNumbers } from "./designAgent.js";
+import { EPS_TYPE, describeEps } from "./eps.js";
 import { FILE_KINDS } from "./intake.js";
 import { MAX_TURNS, TIME_BUDGET_MS, runToolLoop, strictTool } from "./agentLoop.js";
 
@@ -98,6 +100,15 @@ export function receptionRequestMessage({ intake, files, shopName, today }) {
       content.push({ type: "text", text: label }, { type: "image", source: { type: "url", url: file.url } });
     } else if (file.content_type === "application/pdf" && file.url) {
       content.push({ type: "text", text: label }, { type: "document", source: { type: "url", url: file.url } });
+    } else if (file.content_type === EPS_TYPE) {
+      // EPS: its own description (size, program, spot colors) and the small preview saved inside it.
+      const about = `${label} ${describeEps(file.epsInfo)}.`;
+      if (file.epsPreviewPng) {
+        content.push({ type: "text", text: `${about} Next is the low-resolution preview stored inside the EPS; the file itself is vector artwork the designer can use at any size.` });
+        content.push({ type: "image", source: { type: "base64", media_type: "image/png", data: file.epsPreviewPng } });
+      } else {
+        content.push({ type: "text", text: `${about} There is no picture inside to show you: describe it from these details, and ask the staff to open it in their design program.` });
+      }
     } else if (file.content_type === "image/svg+xml" && file.svgText) {
       content.push({ type: "text", text: `${label} It is an SVG; its code follows.\n<svg_file>\n${file.svgText.slice(0, MAX_SVG_CHARS)}\n</svg_file>` });
     } else {

@@ -2,6 +2,7 @@
 // which files they may send. Used by the public form and the staff form.
 
 import { CUSTOMER_TYPES } from "./customers.js";
+import { EPS_TYPE, MAX_EPS_BYTES } from "./eps.js";
 
 export { CUSTOMER_TYPES };
 
@@ -20,8 +21,8 @@ export const FILE_KINDS = {
 
 export const MAX_FILES = 10;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
-export const FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml", "image/heic", "application/pdf"];
-export const FILE_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.svg,.heic,.pdf";
+export const FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml", "image/heic", "application/pdf", EPS_TYPE];
+export const FILE_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.svg,.heic,.pdf,.eps";
 
 export const INTAKE_STATUSES = { new: "New", converted: "Customer created", archived: "Archived" };
 
@@ -82,9 +83,9 @@ export function parseIntakeForm(form, { today } = {}) {
 
 /** Checks one file before upload. Returns an error message or null. */
 export function checkFile({ name, type, size }) {
-  if (!FILE_TYPES.includes(type)) return `${name}: send a picture (PNG, JPG, WEBP, GIF, SVG, HEIC) or a PDF.`;
+  if (!FILE_TYPES.includes(type)) return `${name}: send a picture (PNG, JPG, WEBP, GIF, SVG, HEIC), a PDF or an EPS.`;
   if (!size) return `${name} is empty.`;
-  if (size > MAX_FILE_BYTES) return `${name} is over 10 MB. Send a smaller copy.`;
+  if (type === EPS_TYPE ? size > MAX_EPS_BYTES : size > MAX_FILE_BYTES) return `${name} is over ${type === EPS_TYPE ? 25 : 10} MB. Send a smaller copy.`;
   return null;
 }
 

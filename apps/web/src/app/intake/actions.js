@@ -4,6 +4,8 @@ import Anthropic, { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { shopToday } from "../../lib/dashboard";
 import { runReceptionAgent } from "../../lib/receptionAgent";
+import { EPS_TYPE } from "../../lib/eps";
+import { inspectEps } from "../../lib/epsPreview";
 import { customerFromIntake, parseIntakeForm } from "../../lib/intake";
 import { isUuid } from "../../lib/quotes";
 import { createSupabaseServerClient, getCurrentMembership, getCurrentUser } from "../../lib/supabase/server";
@@ -99,11 +101,21 @@ export async function writeIntakeBrief(intakeId) {
   }
   const files = await Promise.all(stored.map(async (file) => {
     let svgText = null;
+    let epsInfo = null;
+    let epsPreviewPng = null;
     if (file.content_type === "image/svg+xml") {
       const { data: blob } = await bucket.download(file.path);
       svgText = blob ? await blob.text() : null;
     }
-    return { ...file, url: urls[file.path] || null, svgText };
+    if (file.content_type === EPS_TYPE) {
+      const { data: blob } = await bucket.download(file.path);
+      if (blob) {
+        const { info, png } = inspectEps(new Uint8Array(await blob.arrayBuffer()));
+        epsInfo = info;
+        epsPreviewPng = png ? png.toString("base64") : null;
+      }
+    }
+    return { ...file, url: urls[file.path] || null, svgText, epsInfo, epsPreviewPng };
   }));
 
   let outcome;

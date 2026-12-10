@@ -139,7 +139,7 @@ export default function IntakeForm({ submit, staff = false, shopName, contactLin
 
       <fieldset className="panel" disabled={sending}>
         <legend>Logos and pictures</legend>
-        <p className="formNote">Send your logo, a photo of a sign you have now, or a photo of where the new sign goes. It helps our designer get it right the first time. Pictures or PDFs, up to 10 MB each, {MAX_FILES} files at most.</p>
+        <p className="formNote">Send your logo, a photo of a sign you have now, or a photo of where the new sign goes. It helps our designer get it right the first time. Pictures, PDFs or EPS files (pictures and PDFs up to 10 MB, EPS up to 25 MB), {MAX_FILES} files at most.</p>
         {files.length > 0 && (
           <ul className="fileList">
             {files.map((item) => (

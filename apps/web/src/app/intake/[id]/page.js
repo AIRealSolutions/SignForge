@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { CUSTOMER_TYPES, FILE_KINDS, INTAKE_STATUSES } from "../../../lib/intake";
 import { isUuid } from "../../../lib/quotes";
 import { designAgentLink } from "../../../lib/receptionAgent";
+import { EPS_TYPE } from "../../../lib/eps";
+import { inspectEps } from "../../../lib/epsPreview";
 import { INTAKE_UPDATE_MESSAGE, isMissingSchema } from "../../../lib/supabase/config";
 import { getShopContext } from "../../../lib/supabase/server";
 import { AddFiles, IntakeActions, WriteBriefButton } from "./IntakeControls";
@@ -15,6 +17,19 @@ const SOURCE_LABELS = { client: "they typed it", logo: "from the logo", old_sign
 
 function when(value) {
   return new Date(value).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function EpsDetails({ info, hasPreview }) {
+  if (!info?.ok) return <small className="formError">This does not look like a real EPS file. Open it with care.</small>;
+  return (
+    <small className="epsDetails">
+      {info.widthInches ? <span>{info.widthInches} × {info.heightInches} in</span> : null}
+      {info.creator && <span>Made in {info.creator}</span>}
+      {info.spotColors.length > 0 && <span>Spot colors: {info.spotColors.join(", ")}</span>}
+      {info.processColors.length > 0 && <span>Process: {info.processColors.join(", ")}</span>}
+      <span>{hasPreview ? "Preview is the small picture saved inside the EPS." : "No preview inside: open it in Illustrator, CorelDRAW or Inkscape."}</span>
+    </small>
+  );
 }
 
 function Brief({ brief, customerId }) {
@@ -62,6 +77,17 @@ export default async function IntakeDetailPage({ params }) {
     const { data } = await supabase.storage.from("client-files").createSignedUrls(files.map((file) => file.path), 3600);
     links = Object.fromEntries((data || []).filter((row) => row.signedUrl).map((row) => [row.path, row.signedUrl]));
   }
+  // EPS: read the file's own description and its embedded preview picture.
+  const eps = Object.fromEntries(await Promise.all(files.filter((file) => file.content_type === EPS_TYPE).map(async (file) => {
+    const { data: blob } = await supabase.storage.from("client-files").download(file.path);
+    if (!blob) return [file.id, { info: { ok: false } }];
+    const { info, png } = inspectEps(new Uint8Array(await blob.arrayBuffer()));
+    return [file.id, { info, preview: png ? `data:image/png;base64,${png.toString("base64")}` : null }];
+  })));
+  const downloads = Object.fromEntries(await Promise.all(files.map(async (file) => {
+    const { data } = await supabase.storage.from("client-files").createSignedUrl(file.path, 3600, { download: file.file_name });
+    return [file.id, data?.signedUrl || null];
+  })));
   const keyMissing = !process.env.ANTHROPIC_API_KEY;
 
   return (
@@ -105,15 +131,25 @@ export default async function IntakeDetailPage({ params }) {
             <ul className="intakeFiles">
               {files.map((file) => (
                 <li key={file.id}>
-                  <a href={links[file.path] || "#"} rel="noreferrer" target="_blank">
-                    {/* Only raster pictures are previewed; SVG and PDF open in a new tab. */}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {PREVIEW_TYPES.includes(file.content_type) && links[file.path]
-                      ? <img alt={file.file_name} src={links[file.path]} />
-                      : <span className="fileIcon">{file.content_type === "application/pdf" ? "PDF" : file.content_type === "image/svg+xml" ? "SVG" : "FILE"}</span>}
-                  </a>
+                  {file.content_type === EPS_TYPE ? (
+                    <a href={downloads[file.id] || "#"}>
+                      {/* The EPS's own embedded preview (low resolution); the vectors are in the file. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {eps[file.id]?.preview ? <img alt={`Preview of ${file.file_name}`} src={eps[file.id].preview} /> : <span className="fileIcon">EPS</span>}
+                    </a>
+                  ) : (
+                    <a href={links[file.path] || "#"} rel="noreferrer" target="_blank">
+                      {/* Only raster pictures are previewed; SVG and PDF open in a new tab. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {PREVIEW_TYPES.includes(file.content_type) && links[file.path]
+                        ? <img alt={file.file_name} src={links[file.path]} />
+                        : <span className="fileIcon">{file.content_type === "application/pdf" ? "PDF" : file.content_type === "image/svg+xml" ? "SVG" : "FILE"}</span>}
+                    </a>
+                  )}
                   <strong className="fileName" title={file.file_name}>{file.file_name}</strong>
                   <small>{FILE_KINDS[file.kind]} · {Math.max(1, Math.round(file.size_bytes / 1024))} KB</small>
+                  {file.content_type === EPS_TYPE && <EpsDetails info={eps[file.id]?.info} hasPreview={Boolean(eps[file.id]?.preview)} />}
+                  {downloads[file.id] && <a className="linkButton" href={downloads[file.id]}>Download original</a>}
                 </li>
               ))}
             </ul>

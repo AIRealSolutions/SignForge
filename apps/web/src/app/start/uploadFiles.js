@@ -1,11 +1,17 @@
 "use client";
 
+import { EPS_TYPE, EPS_TYPES } from "../../lib/eps";
 import { filePath } from "../../lib/intake";
 import { createSupabaseBrowserClient } from "../../lib/supabase/browser";
 
 // Phones often hand over HEIC and some PDFs without a type.
-const TYPE_BY_EXTENSION = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml", heic: "image/heic", pdf: "application/pdf" };
-export const typeOf = (file) => file.type || TYPE_BY_EXTENSION[file.name.split(".").pop()?.toLowerCase()] || "";
+// EPS arrives under several names (or none); it is stored as application/postscript.
+const TYPE_BY_EXTENSION = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml", heic: "image/heic", pdf: "application/pdf", eps: EPS_TYPE };
+export function typeOf(file) {
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  if (extension === "eps" || EPS_TYPES.includes(file.type)) return EPS_TYPE;
+  return file.type || TYPE_BY_EXTENSION[extension] || "";
+}
 
 /**
  * Sends files straight from the browser into the request's private folder,
