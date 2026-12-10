@@ -172,7 +172,7 @@ in-house and tested) on flattened curves, then fit curves to the result.
 
 ## Phase D6: AI-assisted layout (always reviewed)
 
-**First part built (branch):** the Design agent on the Team page (`/agents`) makes one reviewed draft per brief, with the customer's brand colors, a phone-number check and a letter-height check. Details in [`agent-team.md`](agent-team.md).
+**First part built (on `main`):** the Design agent on the Team page (`/agents`) makes one reviewed draft per brief, with the customer's brand colors, a phone-number check and a letter-height check. Details in [`agent-team.md`](agent-team.md).
 
 - "Make me an open-house sign for this listing" produces two or three layouts
   using the customer's brand kit.
