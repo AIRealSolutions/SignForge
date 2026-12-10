@@ -19,6 +19,32 @@ export function safeNextPath(value, fallback = "/customers") {
   return value;
 }
 
+/**
+ * Supabase sends people back to the Site URL when an email link's redirect is
+ * not on the allow list, or when the link has expired. Returns where such a
+ * landing should go instead, or null when the request is not one of these.
+ */
+export function authLandingRedirect(url) {
+  if (url.pathname === "/auth/confirm") return null;
+  const params = url.searchParams;
+  if (params.get("code") && url.pathname === "/") {
+    return `/auth/confirm?code=${encodeURIComponent(params.get("code"))}&next=/customers`;
+  }
+  const errorCode = params.get("error_code") || (params.get("error") && params.get("error_description") ? params.get("error") : null);
+  if (errorCode && url.pathname !== "/login") {
+    return `/login?error=${encodeURIComponent(errorCode.replace(/[^a-z_]/gi, "").slice(0, 40) || "link")}`;
+  }
+  return null;
+}
+
+/** What the login page says about a failed email link. */
+export function linkErrorMessage(code) {
+  if (!code) return null;
+  if (code === "otp_expired") return "That email link has expired. Create the account again (same email) to get a fresh link, or sign in below if you already confirmed.";
+  if (code === "access_denied") return "That email link was already used or has expired. If you confirmed your email, sign in below with your password.";
+  return "We could not sign you in from that link. This happens when the email is opened in a different browser or on another device than the one you signed up on. Your email is usually confirmed anyway: sign in below with your email and password.";
+}
+
 /** True when a Supabase error means a table or column from a newer migration is missing. */
 export function isMissingSchema(error) {
   if (!error) return false;

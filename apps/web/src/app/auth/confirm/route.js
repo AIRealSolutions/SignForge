@@ -17,6 +17,8 @@ export async function GET(request) {
         ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type })
         : { error: new Error("missing token") };
     if (!error) return NextResponse.redirect(new URL(next, url.origin));
+    // Shows in the Vercel function logs.
+    console.error("auth/confirm failed:", error.code || error.name, error.message);
   }
   return NextResponse.redirect(new URL("/login?error=link", url.origin));
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeShopSlug, parseCustomerForm } from "../src/lib/customers.js";
-import { getSupabaseConfig, safeNextPath } from "../src/lib/supabase/config.js";
+import { authLandingRedirect, getSupabaseConfig, linkErrorMessage, safeNextPath } from "../src/lib/supabase/config.js";
 
 const form = (fields) => {
   const data = new FormData();
@@ -72,4 +72,18 @@ test("Supabase counts as configured only with both values", () => {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
   }
+});
+
+test("email links that land on the wrong page are sent on", () => {
+  const at = (path) => authLandingRedirect(new URL(path, "https://shop.example"));
+  assert.equal(at("/?code=abc-123"), "/auth/confirm?code=abc-123&next=/customers");
+  assert.equal(at("/auth/confirm?code=abc"), null);
+  assert.equal(at("/customers"), null);
+  assert.equal(at("/quotes?code=abc"), null);
+  assert.equal(at("/?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid"), "/login?error=otp_expired");
+  assert.equal(at("/login?error=otp_expired&error_code=otp_expired"), null);
+  assert.equal(at("/?error=x<script>&error_description=y"), "/login?error=xscript");
+  assert.match(linkErrorMessage("otp_expired"), /expired/);
+  assert.match(linkErrorMessage("link"), /different browser/);
+  assert.equal(linkErrorMessage(""), null);
 });

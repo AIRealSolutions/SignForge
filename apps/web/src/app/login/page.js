@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { isSupabaseConfigured, safeNextPath } from "../../lib/supabase/config";
+import { isSupabaseConfigured, linkErrorMessage, safeNextPath } from "../../lib/supabase/config";
 import { createSupabaseServerClient, getCurrentUser } from "../../lib/supabase/server";
 import LoginForm from "./LoginForm";
 
@@ -20,7 +20,7 @@ export default async function LoginPage({ searchParams }) {
       <section className="panel authPanel">
         <p className="eyebrow">SignForge</p>
         {!configured && <h1 className="pageTitle">Sign in</h1>}
-        {params?.error && <p className="formError" role="alert">That sign-in link is invalid or has expired. Try again.</p>}
+        {params?.error && <p className="formError" role="alert">{linkErrorMessage(String(params.error))}</p>}
         {configured ? (
           <LoginForm next={next} />
         ) : (

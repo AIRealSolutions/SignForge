@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { getSupabaseConfig } from "./lib/supabase/config";
+import { authLandingRedirect, getSupabaseConfig } from "./lib/supabase/config";
 
 // Refreshes the Supabase session cookie on each page request so server
 // components see a valid login. Pages decide for themselves whether a login is
@@ -8,6 +8,9 @@ import { getSupabaseConfig } from "./lib/supabase/config";
 export async function proxy(request) {
   const config = getSupabaseConfig();
   if (!config) return NextResponse.next();
+
+  const landing = authLandingRedirect(request.nextUrl);
+  if (landing) return NextResponse.redirect(new URL(landing, request.url));
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(config.url, config.key, {

@@ -44,7 +44,7 @@ Status key: ✅ done · 🟡 partial / UI mock only · ⬜ not started
 | Orders and proofs | 🟡 | Built (on `main`): `/orders` list with metrics, order detail (status, next step, saved designs, proof history with comments, money), customer proof page `/p/<token>` (no login; watermark, checklist, approve with name and tick, or request changes with a comment), staff can record a phone approval. Approval moves the order to "Artwork approved". SQL applied by Marc 2026-12-10; not yet tried on the live site (Waiting on Marc #0). No emails sent yet; staff copy the link. |
 | Linux engine v0.3 | ✅ | SQLite queue, enforced state transitions, SHA-256 check, SVG motion planner, operator approval, fake plotter with pause/resume/cancel. |
 | Roland GS-24 | ⬜ | Plan written for the Raspberry Pi ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)). Read-only probe script ready: `engine/tools/pi-probe.sh`. Waiting on Marc #4. |
-| Tests | ✅ | `npm test`: 100 web tests (including Design Studio geometry, snapping, undo, paths, weld, outlines, shadows, saved designs and proofs) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
+| Tests | ✅ | `npm test`: 101 web tests (including Design Studio geometry, snapping, undo, paths, weld, outlines, shadows, saved designs and proofs) (export, parser, schema, database, customer and quote validation, login redirects). `cargo test` in `engine/`: 22 tests. |
 | Deployment | 🟡 | `vercel.json` installs with `npm ci` and builds `apps/web`. No Supabase environment variables yet. |
 
 ## Web application: `apps/web`
@@ -129,6 +129,8 @@ MVP 2–5 (cutter bridge, apparel, sublimation, storefront/SaaS) have not starte
 7. Roland GS-24 adapter on the Raspberry Pi, as soon as the probe results come back ([`raspberry-pi-plotter.md`](raspberry-pi-plotter.md)).
 
 ## Build log
+
+- **2026-12-10: sign-up link fixes (branch, not merged).** Marc's first live sign-up reached the site but did not sign him in. Email links that land on the home page (`/?code=`) now go on to `/auth/confirm`; expired-link errors go to the login page; the login page explains that opening the email in another browser or device cannot sign you in, but the email is confirmed, so sign in with the password. Failed links are logged in Vercel's function logs. 1 new test.
 
 - **2026-12-10: desktop layout merged to `main`.** Tests (100 web, 22 engine) and the production build passed before the merge.
 
