@@ -115,7 +115,7 @@ export default function VirtualCutterClient() {
     if (handoff) {
       localStorage.removeItem(VIRTUAL_CUTTER_HANDOFF_KEY);
       setJobText(handoff);
-      setNotice("Loaded the job sent from the Design Studio.");
+      setNotice("Loaded the job sent from SignForge.");
       loadJob(handoff);
       return;
     }

@@ -173,7 +173,7 @@ A job can only run after local operator approval. Every change is timestamped in
 - Only SVG artwork is accepted, and text must already be converted to outlines.
 - The artwork must match the job's `artwork.sha256`. A job whose artwork changed after approval is rejected at import, validate, approve and run.
 - The job, including its weed border, must fit the stated roll width.
-- The machine target must be `virtual_cutter`.
+- The machine target must be `virtual_cutter` or `roland_gs24` (jobs from the web production board). The target never moves the blade by itself: only `run --adapter roland-gs24` does.
 - Running requires local operator approval. Cloud approval alone never starts a cut.
 - The Roland GS-24 adapter (CAMM-GL III mode 2 over USB) is built but has not yet cut on real hardware; `test-cut` confirms units and mirroring first.
 

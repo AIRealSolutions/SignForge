@@ -107,7 +107,8 @@ long). Weed it and check:
 3. The blade goes through the vinyl and only lightly marks the backing. Adjust
    force on the panel, not in SignForge.
 
-Then a real job (from the Design Studio's "Download job", copied to the Pi):
+Then a real job. On the web app's **Production** board, click **Download job
+file** on the job's card (one file per vinyl color), copy it to the Pi, and:
 
 ```bash
 $E import ~/my-sign.production-job.json
@@ -140,8 +141,9 @@ backup.
 
 - The Pi gets its own revocable appliance key (not a user's password, and not
   the Supabase secret key).
-- It downloads approved jobs from `production_jobs`, checks schema, approval and
-  checksum, keeps a local copy, and reports progress back.
+- It downloads approved jobs from `production_jobs` (the web Production board
+  already makes them, one per color, since 2026-12-18), checks schema, approval
+  and checksum, keeps a local copy, and reports progress back to the board.
 - The operator still confirms each cut at the Pi.
 
 ## Step 6: appliance packaging (Milestone 10)

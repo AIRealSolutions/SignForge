@@ -4,6 +4,7 @@
 
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,8 +174,17 @@ test("full workflow: quote -> accept -> order -> proof -> production job", async
       [shopA, orderId, artwork],
     )).id;
 
-    const jobDoc = (code, sha = SHA) => JSON.stringify({ jobId: code, artwork: { sha256: sha } });
-    const insertJob = (code, sha = SHA, doc = jobDoc(code, sha)) => db.query(
+    // A cut job carries one color's SVG with its own checksum, and the approved
+    // proof's checksum in metadata (20261215000000_production_board.sql).
+    const CUT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L1 1 Z"/></svg>';
+    const CUT_SHA = createHash("sha256").update(CUT_SVG).digest("hex");
+    const jobDoc = (code, approvedSha = SHA) => JSON.stringify({
+      jobId: code,
+      approval: { status: "approved", approvedArtworkVersion: 1 },
+      artwork: { sha256: CUT_SHA, source: { kind: "inline", inlineSvg: CUT_SVG } },
+      metadata: { approvedArtworkSha256: approvedSha },
+    });
+    const insertJob = (code, approvedSha = SHA, doc = jobDoc(code, approvedSha), sha = CUT_SHA) => db.query(
       "insert into production_jobs (organization_id, order_id, proof_id, job_code, job, artwork_sha256) values ($1, $2, $3, $4, $5, $6)",
       [shopA, orderId, proof, code, doc, sha],
     );
@@ -189,6 +199,7 @@ test("full workflow: quote -> accept -> order -> proof -> production job", async
 
     await assert.rejects(insertJob("SF-TEST-0002", "c".repeat(64)), /checksum does not match/);
     await assert.rejects(insertJob("SF-TEST-0003", SHA, jobDoc("SF-OTHER-0003")), /must match job_code/);
+    await assert.rejects(insertJob("SF-TEST-0005", SHA, jobDoc("SF-TEST-0005"), "d".repeat(64)), /must match job_code and artwork_sha256/);
     await insertJob("SF-TEST-0004");
     const job = await one("select status from production_jobs where job_code = 'SF-TEST-0004'");
     assert.equal(job.status, "imported");

@@ -12,6 +12,7 @@ cd apps/web
 NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 NEXT_PUBLIC_SUPABASE_ANON_KEY=<printed key> npx next build
 NEXT_PUBLIC_SUPABASE_URL=... NEXT_PUBLIC_SUPABASE_ANON_KEY=... npx next start -p 3124
 node scripts/local-supabase/proof-flow.e2e.cjs   # Playwright: sign-up through approved cut job
+node scripts/local-supabase/production.e2e.cjs   # approved proof -> cut jobs -> board -> order Ready (JOB_DIR keeps the job files)
 STACK_ENV=/path/to/env node scripts/local-supabase/intake.e2e.cjs   # client onboarding, uploads, receptionist (needs mock-claude.mjs)
 bash scripts/local-supabase/stop.sh --wipe
 ```

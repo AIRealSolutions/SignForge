@@ -17,8 +17,8 @@ export function nextStep(status) {
   return {
     awaiting_artwork: "Design the artwork and send a proof.",
     awaiting_proof: "Waiting for the customer to answer the proof.",
-    approved: "Open the approved artwork and export the cut job.",
-    in_production: "In production.",
+    approved: "Start production: put the cut jobs on the production board.",
+    in_production: "Cutting: follow it on the production board.",
     ready: "Ready for pickup or install.",
     completed: "Done.",
     canceled: "Canceled.",

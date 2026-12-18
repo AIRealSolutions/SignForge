@@ -448,3 +448,37 @@ a.pipelineItem:hover { border-color: rgba(245, 158, 11, .45); color: var(--text)
 .shopSite { min-height: 100vh; background: radial-gradient(circle at top right, color-mix(in srgb, var(--accent) 16%, transparent), transparent 32rem), var(--background); }
 .epsDetails { display: grid; gap: .15rem; color: var(--muted); }
 .intakeFiles .linkButton { font-size: .8rem; }
+
+/* Production board */
+.appShell.wideShell { width: min(1480px, calc(100% - 2rem)); }
+.board { display: grid; grid-template-columns: repeat(4, minmax(250px, 1fr)); gap: 1rem; align-items: start; overflow-x: auto; padding-bottom: 1rem; }
+.boardColumn { display: grid; gap: .75rem; min-width: 250px; padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; background: rgba(21, 25, 32, .7); }
+.boardColumn > header { display: flex; align-items: center; justify-content: space-between; }
+.boardColumn > header h2 { margin: 0; font-size: 1.05rem; }
+.boardColumn > header span { display: grid; min-width: 1.8rem; height: 1.8rem; place-items: center; border-radius: 999px; background: var(--surface-strong); color: var(--muted); font-size: .82rem; font-weight: 800; }
+.boardColumn > .formNote { margin: 0; }
+.boardEmpty { margin: 0; padding: 1.2rem .5rem; border: 1px dashed var(--border); border-radius: .75rem; color: #7f8998; font-size: .86rem; text-align: center; }
+.jobCard { display: grid; gap: .55rem; padding: .85rem; border: 1px solid var(--border); border-radius: .85rem; background: linear-gradient(145deg, rgba(28, 34, 43, .96), rgba(21, 25, 32, .96)); }
+.jobCard.problem { border-color: rgba(248, 113, 113, .6); }
+.jobCard > header { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; align-items: center; }
+.jobCard > header strong { display: block; font-size: .92rem; }
+.jobCard > header small { color: var(--muted); font-size: .8rem; }
+.jobCard .swatch { width: 1.1rem; height: 1.1rem; border: 1px solid rgba(255, 255, 255, .35); border-radius: .3rem; }
+.cutThumb { width: 100%; max-height: 140px; object-fit: contain; border-radius: .5rem; background: repeating-conic-gradient(#d9dee5 0% 25%, #eef1f5 0% 50%) 50% / 16px 16px; }
+.jobFacts { margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.45; }
+.jobFacts code { color: var(--text); font-size: .76rem; }
+.jobFacts .late { color: #fca5a5; font-weight: 750; }
+.jobLinks { margin: 0; font-size: .8rem; color: var(--muted); }
+.jobLinks a, .jobLinks .linkButton { color: var(--accent); font-size: .8rem; }
+.jobActions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.jobActions .button.compact { min-height: 2.3rem; padding: .45rem .7rem; font-size: .82rem; }
+.jobMore { width: 100%; color: var(--muted); font-size: .8rem; }
+.jobMore summary { cursor: pointer; }
+.jobMoreItems { display: grid; gap: .4rem; justify-items: start; margin-top: .4rem; }
+.cutThumb.onDark { background: repeating-conic-gradient(#1f2630 0% 25%, #2a323e 0% 50%) 50% / 16px 16px; }
+.startProduction { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-top: .75rem; }
+.startProduction label { width: auto; min-width: 9rem; }
+.productionList { display: grid; gap: .5rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+.productionList li { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; color: var(--muted); font-size: .9rem; }
+.productionList .swatch { width: .95rem; height: .95rem; border: 1px solid rgba(255, 255, 255, .35); border-radius: .25rem; }
+@media (max-width: 760px) { .board { grid-template-columns: repeat(4, minmax(240px, 85vw)); } }

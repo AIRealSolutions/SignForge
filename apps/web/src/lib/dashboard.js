@@ -70,7 +70,7 @@ export function summarize({ quotes = [], quoteTotals = {}, orders = [], proofs =
     if (proof?.status === "changes_requested" && order.status !== "ready") {
       attention.push({ rank: 1, kind: "changes", href: orderLink(order), title: `Changes requested on ${order.number}`, detail: `${name(order.customer_id)} replied to proof. Update the design and send a new proof.` });
     } else if (order.status === "approved") {
-      attention.push({ rank: 2, kind: "cut", href: orderLink(order), title: `Cut ${order.number}`, detail: `${name(order.customer_id)} approved the artwork. Export the job to the cutter.` });
+      attention.push({ rank: 2, kind: "cut", href: orderLink(order), title: `Start production on ${order.number}`, detail: `${name(order.customer_id)} approved the artwork. Put the cut jobs on the production board.` });
     } else if (order.status === "awaiting_artwork" && !proof) {
       attention.push({ rank: 3, kind: "design", href: orderLink(order), title: `Design artwork for ${order.number}`, detail: `${name(order.customer_id)}${order.due_date ? ` · due ${order.due_date}` : ""}` });
     } else if (order.status === "ready") {
@@ -103,7 +103,7 @@ export function summarize({ quotes = [], quoteTotals = {}, orders = [], proofs =
     { label: "Need artwork", count: count("awaiting_artwork"), href: "/orders" },
     { label: "Proof sent", count: count("awaiting_proof"), href: "/orders" },
     { label: "Approved", count: count("approved"), href: "/orders" },
-    { label: "In production", count: count("in_production"), href: "/orders" },
+    { label: "In production", count: count("in_production"), href: "/production" },
     { label: "Ready", count: count("ready"), href: "/orders" },
   ];
 

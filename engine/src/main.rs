@@ -448,7 +448,11 @@ fn validate_job(job: &ProductionJob) -> Result<()> {
     if job.artwork.format != "svg" { bail!("Only SVG artwork is supported"); }
     if !job.artwork.text_outlined { bail!("Text must be converted to outlines before production"); }
     if job.production.copies == 0 || job.product.quantity == 0 { bail!("Job quantity and copies must be greater than zero"); }
-    if job.machine.target_type != "virtual_cutter" { bail!("Physical machine targets are disabled"); }
+    // Jobs from the production board are aimed at the GS-24. The blade only moves
+    // when the operator runs the job with `--adapter roland-gs24`.
+    if !matches!(job.machine.target_type.as_str(), "virtual_cutter" | "roland_gs24") {
+        bail!("Machine target {} is not supported (use virtual_cutter or roland_gs24)", job.machine.target_type);
+    }
     let svg = verify_artwork(job)?;
     motion_plan(job, &svg)?;
     Ok(())
@@ -893,6 +897,15 @@ mod tests {
         job.artwork.source.inline_svg = Some(svg.replace("</svg>", "<rect width=\"1\" height=\"1\"/></svg>"));
         let error = validate_job(&job).unwrap_err().to_string();
         assert!(error.contains("checksum mismatch"), "{error}");
+    }
+
+    #[test]
+    fn gs24_target_is_accepted_and_unknown_targets_are_not() {
+        let mut job = sample_job();
+        job.machine.target_type = "roland_gs24".into();
+        validate_job(&job).expect("production board jobs target the GS-24");
+        job.machine.target_type = "unassigned".into();
+        assert!(validate_job(&job).unwrap_err().to_string().contains("not supported"));
     }
 
     #[test]

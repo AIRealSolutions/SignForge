@@ -3,8 +3,10 @@ import { notFound, redirect } from "next/navigation";
 import { formatMoney, isUuid } from "../../../lib/quotes";
 import { ORDER_PILL, ORDER_STATUSES, PROOF_STATUSES, nextStep } from "../../../lib/orders";
 import { getShopContext } from "../../../lib/supabase/server";
-import { SCHEMA_UPDATE_MESSAGE, isMissingSchema } from "../../../lib/supabase/config";
+import { PRODUCTION_UPDATE_MESSAGE, SCHEMA_UPDATE_MESSAGE, isMissingSchema } from "../../../lib/supabase/config";
 import { CopyLink, RecordApprovalForm } from "../OrderForms";
+import { StartProductionForm } from "../../production/ProductionForms";
+import { JOB_STATUSES, cutColors, jobSummary } from "../../../lib/production";
 
 export const metadata = { title: "Order · SignForge" };
 export const dynamic = "force-dynamic";
@@ -52,6 +54,20 @@ export default async function OrderPage({ params }) {
   const latestVersion = artwork[0]?.version;
   const approved = artwork.find((item) => proofFor[item.id]?.status === "approved");
 
+  // Production jobs (the 2026-12-15 update). Without it, the section says what to run.
+  const jobsResult = await supabase.from("production_jobs").select("id, job_code, status, proof_id, job").eq("order_id", id).order("created_at");
+  const productionReady = !jobsResult.error;
+  const jobs = jobsResult.data || [];
+  const approvedProof = approved ? proofFor[approved.id] : null;
+  const activeJobs = jobs.filter((job) => job.status !== "canceled" && job.proof_id === approvedProof?.id);
+  const approvedIsLatest = approved && approved.version === latestVersion;
+  let approvedColors = 0;
+  if (approved && productionReady && !activeJobs.length) {
+    const snapshot = await supabase.from("artwork_versions").select("design").eq("id", approved.id).maybeSingle();
+    approvedColors = cutColors(snapshot.data?.design?.objects).length;
+  }
+  const canStart = productionReady && approvedIsLatest && !activeJobs.length && approvedColors > 0 && !["completed", "canceled"].includes(order.status);
+
   return (
     <main className="appShell">
       <a className="backLink" href="/orders">← All orders</a>
@@ -77,7 +93,7 @@ export default async function OrderPage({ params }) {
             <a className="button primary compact" href={`/design?order=${order.id}`}>New design for this order</a>
           </div>
           {approved && <p className="formSuccess orderCallout">
-            Proof v{approved.version} is approved. <a href={`/design?artwork=${approved.id}`}>Open the approved artwork</a> in the Design Studio to export the cut job (it arrives marked approved).
+            Proof v{approved.version} is approved. {activeJobs.length ? <>Its cut jobs are on the <a href="/production">production board</a>.</> : <>Start production below to put its cut jobs on the <a href="/production">production board</a>.</>} You can also <a href={`/design?artwork=${approved.id}`}>open the approved artwork</a> in the Design Studio.
           </p>}
           {designs.length > 0 && <>
             <h3 className="subheading">Saved designs</h3>
@@ -111,6 +127,23 @@ export default async function OrderPage({ params }) {
               </table>
             </div>
           ) : <p className="formNote">No proofs yet. Open the Design Studio, link the design to this order and click <strong>Send proof</strong>.</p>}
+
+          <h3 className="subheading">Production</h3>
+          {!productionReady
+            ? <p className="formError">{isMissingSchema(jobsResult.error) ? PRODUCTION_UPDATE_MESSAGE : `Could not load production jobs: ${jobsResult.error.message}`}</p>
+            : <>
+              {jobs.length > 0 && (
+                <ul className="productionList">
+                  {jobs.map((job) => {
+                    const info = jobSummary(job);
+                    return <li key={job.id}><span className="swatch" style={{ background: info.colorHex }} /><strong>{info.colorName}</strong><span className={`statusPill ${job.status === "completed" ? "success" : job.status === "canceled" || job.status === "failed" ? "" : "info"}`}>{JOB_STATUSES[job.status]}</span><small>{job.job_code} · proof v{info.version}</small></li>;
+                  })}
+                </ul>
+              )}
+              {canStart && <StartProductionForm colorCount={approvedColors} orderId={order.id} />}
+              {!jobs.length && !canStart && <p className="formNote">{approved && !approvedIsLatest ? "A newer proof was sent after the approved one. Production starts when the customer approves the latest proof." : approved && !approvedColors ? "The approved design has nothing visible to cut." : "Production starts once the customer approves a proof."}</p>}
+              {activeJobs.length > 0 && <p className="formNote">Move the jobs on the <a href="/production">production board</a>. The order is marked Ready when every color is cut.</p>}
+            </>}
         </div>
 
         <aside className="panel">
